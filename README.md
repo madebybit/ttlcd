@@ -177,7 +177,7 @@ MineCube support came after v0.12.1, so the packages up to that version do not h
 
    After that, CPU, motherboard, fan and pump readings show up on their own. ttlcd can also read from HWiNFO (*Shared Memory Support*) if you prefer it.
 4. **Start with Windows**: in Settings, check "start with the system". This runs `ttlcd.exe --headless`.
-5. **Commands**: `ttlcd.exe` opens no console. For the commands under [Command line](#command-line), use `ttlcd-cli.exe`, the same program built as a console app, so its output shows in the terminal.
+5. **Commands**: `ttlcd.exe` opens no console. For the commands under [Command line](#command-line), use `ttlcd-cli.exe`, the same program built as a console app, so its output shows in the terminal. It never opens the editor: with no command, `help`, `--help` or `-h` it prints the help, and `--headless` runs without a tray icon (stop it with Ctrl+C or `ttlcd-cli ctl quit`).
 
 Data is stored in `%APPDATA%\ttlcd`.
 
