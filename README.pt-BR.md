@@ -39,7 +39,7 @@ O protocolo USB foi obtido por engenharia reversa do app oficial e está documen
 
 ## Download
 
-Baixe em **[Releases](https://github.com/b1itt3ss-creator/ttlcd/releases/latest)**. Os pacotes já trazem tudo o que é preciso, sem nenhum download extra:
+Baixe em **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. Os pacotes já trazem tudo o que é preciso, sem nenhum download extra:
 
 | Pacote | Conteúdo |
 |---|---|
@@ -124,4 +124,4 @@ src/gui/          editor (egui): canvas, propriedades, camadas, temas
 
 ## Créditos
 
-Desenvolvido por [b1itt3ss-creator](https://github.com/b1itt3ss-creator), com engenharia reversa e código feitos em conjunto com o Claude (Anthropic).
+Desenvolvido por [madebybit](https://github.com/madebybit), com engenharia reversa e código feitos em conjunto com o Claude (Anthropic).

@@ -39,7 +39,7 @@ The USB protocol was reverse-engineered from the official app and is documented 
 
 ## Download
 
-Get the packages from **[Releases](https://github.com/b1itt3ss-creator/ttlcd/releases/latest)**. They include everything needed; nothing else is downloaded later.
+Get the packages from **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. They include everything needed; nothing else is downloaded later.
 
 | Package | Contents |
 |---|---|
@@ -129,4 +129,4 @@ src/i18n.rs       English / Portuguese
 
 ## Credits
 
-Developed by [b1itt3ss-creator](https://github.com/b1itt3ss-creator), with the reverse engineering and code done together with Claude (Anthropic).
+Developed by [madebybit](https://github.com/madebybit), with the reverse engineering and code done together with Claude (Anthropic).
