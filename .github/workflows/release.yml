@@ -1,10 +1,9 @@
 # Builds the four release packages and attaches them to a draft release, to be reviewed and
-# published by hand. ffmpeg and LibreHardwareMonitor come from the packages of release VENDOR.
+# published by hand. A picture of the editor open on Windows is in the packages-windows artifact.
+# ffmpeg and LibreHardwareMonitor come from the packages of release VENDOR.
 name: release
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-p0zllq]
 env:
   VENDOR: "0.14.0"
   GH_TOKEN: ${{ github.token }}
@@ -106,4 +105,4 @@ jobs:
           (cd dist && sha256sum ttlcd-* | tee SHA256.txt)
           gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --draft --target "$GITHUB_SHA" --title "ttlcd $VER" --notes-file dist/SHA256.txt
           [ "$(gh release view "v$VER" --json isDraft -q .isDraft)" = true ] || { echo "v$VER is already published"; exit 1; }
-          gh release upload "v$VER" dist/ttlcd-* dist/windows-check.png --clobber
+          gh release upload "v$VER" dist/ttlcd-* --clobber

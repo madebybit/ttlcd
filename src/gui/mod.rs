@@ -148,6 +148,13 @@ fn finish(faces: &[Face], keep: bool) -> ! {
     } else {
         faces::shutdown_all(faces, Duration::from_millis(1500));
     }
+    // Everything is saved and the LCD is released. `exit` would still run the cleanup code of the
+    // graphics driver while its threads are alive, which can hang with the window on the screen.
+    #[cfg(unix)]
+    unsafe {
+        libc::_exit(0)
+    }
+    #[cfg(not(unix))]
     std::process::exit(0);
 }
 
