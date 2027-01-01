@@ -433,7 +433,9 @@ impl Editor {
         let view = self.canvas.view(&self.theme);
         let (area, me) = (self.canvas.area.clone(), cx.entity());
         let scene = self.scene();
-        let narrow = self.canvas.area.get().size.width < px(700.);
+        let wide = self.canvas.area.get().size.width;
+        // names, icons only, or smaller icons when the window shares the screen with another
+        let narrow = (wide < px(700.)).then(|| ((wide.as_f32() - 34.) / ADDABLE.len() as f32 - 1.).clamp(20., 36.));
         let tag = self.canvas.measuring.then(|| self.single()).flatten().map(|w| {
             let b = aabb(w);
             let at = view.out(v(b.0, b.3)) - V::from(self.canvas.area.get().origin) + v(0., 12.);
@@ -593,7 +595,7 @@ impl Editor {
     }
 
     /// Bar with everything that can be put on the screen.
-    fn add_bar(&mut self, narrow: bool, _: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn add_bar(&mut self, narrow: Option<f32>, _: &mut Window, cx: &mut Context<Self>) -> Div {
         let items = ADDABLE.iter().map(|&(kind, label, icon)| {
             div()
                 .id(kind)
@@ -602,9 +604,11 @@ impl Editor {
                 .items_center()
                 .justify_center()
                 .gap(px(4.))
-                .h(px(if narrow { 36. } else { 50. }))
-                .min_w(px(if narrow { 36. } else { 58. }))
-                .px(px(5.))
+                .h(px(if narrow.is_some() { 36. } else { 50. }))
+                .map(|d| match narrow {
+                    Some(side) => d.w(px(side)),
+                    None => d.min_w(px(58.)).px(px(5.)),
+                })
                 .rounded(px(11.))
                 .text_size(px(10.5))
                 .text_color(pal::dim())
@@ -613,7 +617,7 @@ impl Editor {
                 .hover(|s| s.bg(pal::hover()).text_color(pal::text()))
                 .active(|s| s.bg(pal::press()))
                 .child(ic(icon, 18., pal::accent()))
-                .map(|d| if narrow { d.tooltip(look::tip(t(label))) } else { d.child(t(label)) })
+                .map(|d| if narrow.is_some() { d.tooltip(look::tip(t(label))) } else { d.child(t(label)) })
                 .on_click(cx.listener(move |e, _, _, cx| e.add_widget(kind, cx)))
         });
         div().absolute().bottom(px(12.)).left_0().right_0().flex().justify_center().child(

@@ -88,6 +88,10 @@ impl Engine {
         let mut stat_t = Instant::now();
         let (mut n, mut rms, mut ems) = (0u32, 0f32, 0f32);
         let mut last_dev_state = State::Searching;
+        // the last picture, and its JPEG with the quality used: a GIF often has fewer frames than we send
+        let mut shown: Option<tiny_skia::Pixmap> = None;
+        let mut sent: Option<(u8, Arc<Vec<u8>>)> = None;
+        let mut preview_old = true;
         while !self.stop.load(Ordering::Relaxed) {
             let (theme, dir) = { let g = self.theme.lock().unwrap(); (g.0.clone(), g.1.clone()) };
             {
@@ -114,6 +118,11 @@ impl Engine {
                 let t0 = Instant::now();
                 let pm = r.render(&theme, &dir, &hub.snapshot(), &hub);
                 let t1 = Instant::now();
+                let same = shown.as_ref().is_some_and(|s| s.width() == pm.width() && s.data() == pm.data());
+                if !same {
+                    sent = None;
+                    preview_old = true;
+                }
                 *self.errors.lock().unwrap() = r.errors.clone();
                 let mut enc = 0.0;
                 if let Some(d) = &device {
@@ -136,17 +145,23 @@ impl Engine {
                             eff_q = max_q;
                         }
                         eff_q = eff_q.min(max_q);
-                        let jpeg = encode_jpeg(&pm, eff_q.round() as u8);
+                        let q = eff_q.round() as u8;
+                        let jpeg = match &sent {
+                            Some((old, j)) if *old == q => j.clone(),
+                            _ => Arc::new(encode_jpeg(&pm, q)),
+                        };
+                        sent = Some((q, jpeg.clone()));
                         enc = t1.elapsed().as_secs_f32() * 1000.0;
                         {
                             let mut st = self.stats.lock().unwrap();
                             st.jpeg_kb = jpeg.len() as f32 / 1024.0;
-                            st.quality = eff_q.round() as u8;
+                            st.quality = q;
                         }
-                        d.push_frame(Arc::new(jpeg));
+                        d.push_frame(jpeg);
                     }
                 }
-                if self.preview_enabled.load(Ordering::Relaxed) {
+                if preview_old && self.preview_enabled.load(Ordering::Relaxed) {
+                    preview_old = false;
                     let mut p = self.preview.lock().unwrap();
                     p.seq += 1;
                     p.w = pm.width() as usize;
@@ -154,6 +169,7 @@ impl Engine {
                     p.rgba.clear();
                     p.rgba.extend_from_slice(pm.data());
                 }
+                shown = Some(pm);
                 n += 1;
                 rms += (t1 - t0).as_secs_f32() * 1000.0;
                 ems += enc;

@@ -8,7 +8,7 @@ ttlcd's own code is under the MIT license (see `LICENSE`). The release packages 
 | LibreHardwareMonitor 0.9.6 (Windows only) | `sensores/` | MPL 2.0 (`LICENSES/MPL-2.0-LibreHardwareMonitor.txt`) | https://github.com/LibreHardwareMonitor/LibreHardwareMonitor |
 | PawnIO driver (installed by LibreHardwareMonitor, with the user's permission) | — | GPL 2.0 (driver), LGPL 2.1 (modules) | https://github.com/namazso/PawnIO |
 | Montserrat and Rajdhani fonts (embedded in the executable) | `assets/fonts` | SIL OFL 1.1 (`LICENSES/OFL-1.1-fonts.txt`) | Google Fonts |
-| Rust crates (gpui, tiny-skia, ab_glyph, image, jpeg-encoder, sysinfo, nvml-wrapper, serde…) | executable | MIT / Apache-2.0 | crates.io |
+| Rust crates (gpui, tiny-skia, ab_glyph, image, jpeg-encoder, fast_image_resize, sysinfo, nvml-wrapper, serde…) | executable | MIT / Apache-2.0 | crates.io |
 
 FFmpeg and LibreHardwareMonitor are separate programs that ttlcd runs as their own processes. They are not linked into ttlcd.
 

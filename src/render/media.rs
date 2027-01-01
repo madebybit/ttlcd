@@ -1,7 +1,8 @@
 //! Media sources: static images, animated GIFs (cached or streamed) and videos (ffmpeg).
 
 use crate::theme::Fit;
-use image::{imageops::FilterType, AnimationDecoder, RgbaImage};
+use fast_image_resize as fir;
+use image::{AnimationDecoder, RgbaImage};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,21 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tiny_skia::Pixmap;
 
+/// Linear resize. GIFs too long for the cache are resized on every frame, so this has to be fast.
+fn resize(img: &RgbaImage, w: u32, h: u32) -> RgbaImage {
+    let mut out = RgbaImage::new(w, h);
+    let how = fir::ResizeOptions::new().resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::Bilinear)).use_alpha(false);
+    let done = (|| {
+        let src = fir::images::ImageRef::new(img.width(), img.height(), img.as_raw(), fir::PixelType::U8x4).ok()?;
+        let mut dst = fir::images::Image::from_slice_u8(w, h, &mut out, fir::PixelType::U8x4).ok()?;
+        fir::Resizer::new().resize(&src, &mut dst, &how).ok()
+    })();
+    match done {
+        Some(()) => out,
+        None => image::imageops::resize(img, w, h, image::imageops::FilterType::Triangle),
+    }
+}
+
 /// Scale an image to w x h according to fit (letterbox is transparent).
 pub fn fit_image(img: &RgbaImage, w: u32, h: u32, fit: Fit) -> RgbaImage {
     let (iw, ih) = img.dimensions();
@@ -18,11 +34,11 @@ pub fn fit_image(img: &RgbaImage, w: u32, h: u32, fit: Fit) -> RgbaImage {
         return RgbaImage::new(w, h);
     }
     match fit {
-        Fit::Stretch => image::imageops::resize(img, w, h, FilterType::Triangle),
+        Fit::Stretch => resize(img, w, h),
         Fit::Cover | Fit::Contain => {
             let s = if fit == Fit::Cover { (w as f32 / iw as f32).max(h as f32 / ih as f32) } else { (w as f32 / iw as f32).min(h as f32 / ih as f32) };
             let (nw, nh) = (((iw as f32 * s).round() as u32).max(1), ((ih as f32 * s).round() as u32).max(1));
-            let r = if nw == iw && nh == ih { img.clone() } else { image::imageops::resize(img, nw, nh, FilterType::Triangle) };
+            let r = if nw == iw && nh == ih { img.clone() } else { resize(img, nw, nh) };
             let mut out = RgbaImage::new(w, h);
             let (ox, oy) = ((w as i64 - nw as i64) / 2, (h as i64 - nh as i64) / 2);
             image::imageops::overlay(&mut out, &r, ox, oy);
@@ -300,5 +316,20 @@ impl MediaCache {
 
     pub fn clear(&mut self) {
         self.items.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fast_resize_matches_the_slow_one() {
+        let img = RgbaImage::from_fn(300, 200, |x, y| image::Rgba([(x * 255 / 299) as u8, (y * 255 / 199) as u8, ((x / 20 + y / 20) % 2 * 200) as u8, 255]));
+        for (w, h) in [(720, 480), (150, 100), (300, 200)] {
+            let slow = image::imageops::resize(&img, w, h, image::imageops::FilterType::Triangle);
+            let most = resize(&img, w, h).iter().zip(slow.iter()).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(most <= Some(2), "{w}x{h}: {most:?}");
+        }
     }
 }

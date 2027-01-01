@@ -333,7 +333,7 @@ impl Renderer {
             Background::Image { path, fit } | Background::Media { path, fit } => {
                 if !path.is_empty() {
                     match self.media.get(&resolve(dir, path), w, h, *fit) {
-                        Ok(Some(img)) => canvas.draw_pixmap(0, 0, img.as_ref().as_ref(), &PixmapPaint::default(), Transform::identity(), None),
+                        Ok(Some(img)) => over_black(&mut canvas, &img),
                         Ok(None) => {}
                         Err(e) => {
                             self.errors.insert(0, e);
@@ -360,6 +360,16 @@ impl Renderer {
         self.media.end_frame();
         canvas
     }
+}
+
+/// Puts `img` over an all-black canvas of the same size. Its colors already carry their alpha, so
+/// over black they stay as they are; much faster than blending a full-screen picture.
+fn over_black(canvas: &mut Pixmap, img: &Pixmap) {
+    if (canvas.width(), canvas.height()) != (img.width(), img.height()) {
+        return canvas.draw_pixmap(0, 0, img.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+    }
+    canvas.data_mut().copy_from_slice(img.data());
+    canvas.data_mut().chunks_exact_mut(4).for_each(|p| p[3] = 255);
 }
 
 /// Encode an opaque premultiplied pixmap as baseline JPEG (4:2:0) for the panel.
