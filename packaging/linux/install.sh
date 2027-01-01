@@ -17,7 +17,8 @@ if [ -f "$HERE/ffmpeg" ]; then
   install -m 755 "$HERE/ffmpeg" "$HOME/.local/lib/ttlcd/ffmpeg"
   echo "✓ bundled ffmpeg installed (videos)"
 fi
-install -m 644 "$HERE/ttlcd.desktop" "$HOME/.local/share/applications/ttlcd.desktop"
+# full path: many desktop sessions do not have ~/.local/bin on their PATH
+sed "s|^Exec=ttlcd|Exec=\"$HOME/.local/bin/ttlcd\"|" "$HERE/ttlcd.desktop" > "$HOME/.local/share/applications/ttlcd.desktop"
 install -m 644 "$HERE/ttlcd.png" "$HOME/.local/share/icons/hicolor/64x64/apps/ttlcd.png"
 echo "✓ ttlcd installed in ~/.local/bin (make sure it is on your PATH)"
 
