@@ -107,7 +107,9 @@ begin
   Sleep(800);
   Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ttlcd.exe');
   Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ttlcd-cli.exe');
-  if not Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM LibreHardwareMonitor.exe') then
+  { 128 = it is not running: nothing to close, so no UAC prompt }
+  if Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM LibreHardwareMonitor.exe', '', SW_HIDE, ewWaitUntilTerminated, Code)
+    and (Code <> 0) and (Code <> 128) then
     ShellExec('runas', ExpandConstant('{sys}\taskkill.exe'), '/F /IM LibreHardwareMonitor.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
