@@ -2,7 +2,7 @@
 
 use super::controls::{set, Item};
 use super::editor::{open_path, Editor, Modal};
-use super::look::{self, c, ic, icon, icon_btn, pal};
+use super::look::{self, btn, c, ic, icon, icon_btn, pal, Tone};
 use super::settings::Page;
 use crate::device::{Cmd, State};
 use crate::faces;
@@ -76,6 +76,7 @@ impl Editor {
             .flex_none()
             .items_center()
             .gap(px(6.))
+            .children(self.update_offer().map(|text| btn("update", Some(icon::IMPORT), text, Tone::Main).on_click(cx.listener(|e, _, _, cx| e.update_now(cx)))))
             .child(self.status_pill(cx))
             .child(sep())
             .child(bright)

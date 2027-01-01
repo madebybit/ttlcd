@@ -43,6 +43,8 @@ pub struct Settings {
     pub face_themes: std::collections::BTreeMap<String, String>,
     /// the top bar leaves out the panel's serial number and firmware version
     pub hide_device_id: bool,
+    /// looks for new versions on GitHub and installs them
+    pub auto_update: bool,
 }
 
 /// The colors of the editor window a person can pick; the other shades come from these.
@@ -93,6 +95,7 @@ impl Default for Settings {
             tray_saves_memory: false,
             face_themes: Default::default(),
             hide_device_id: false,
+            auto_update: true,
         }
     }
 }

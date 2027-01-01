@@ -36,6 +36,10 @@ sysinfo = { version = "0.32", default-features = false, features = ["system", "c
 nvml-wrapper = "0.10"
 dirs = "5"
 
+# updates from GitHub, with the certificates the system trusts
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+sha2 = "0.11"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 

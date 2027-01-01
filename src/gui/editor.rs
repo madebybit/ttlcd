@@ -11,6 +11,7 @@ use crate::i18n::{t, tf};
 use crate::sensors::SensorHub;
 use crate::store::{self, Settings, ThemeEntry};
 use crate::theme::*;
+use crate::updater::{self, After, Status};
 use crate::usb_access::Access;
 use crate::{autostart, ipc};
 use gpui::{prelude::*, *};
@@ -100,6 +101,9 @@ pub struct Editor {
     pub closed_sections: Vec<&'static str>,
     pub sensors_tab: bool,
     seen: (u64, String),
+    seen_update: Status,
+    /// The update button was clicked: install as soon as the download ends.
+    update_now: bool,
     /// Brightness last sent to the panel.
     sent_brightness: u8,
 }
@@ -178,6 +182,8 @@ impl Editor {
             closed_sections: vec!["Effects"],
             sensors_tab: false,
             seen: (0, String::new()),
+            seen_update: Status::Idle,
+            update_now: false,
             sent_brightness,
         }
     }
@@ -652,6 +658,7 @@ impl Editor {
         self.poll_ipc(cx);
         self.poll_tray(cx);
         self.check_usb(cx);
+        self.poll_update(cx);
         self.first_run_prompt(cx);
         // group continuous edits (drags, sliders, typing) into single undo steps
         let idle = self.last_change.elapsed();
@@ -775,7 +782,7 @@ impl Editor {
             let _ = reply.send("ok".into());
             match m {
                 ipc::Msg::Show => self.show(cx),
-                ipc::Msg::Quit => self.quit(false, cx),
+                ipc::Msg::Quit => self.quit_now(false),
                 ipc::Msg::Suspend => self.set_suspended(true, cx),
                 ipc::Msg::Resume => self.set_suspended(false, cx),
                 ipc::Msg::Reload => {
@@ -861,6 +868,9 @@ impl Editor {
     /// Called once for each window the editor gets.
     pub fn attach(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.win = Some(w.window_handle());
+        if updater::just_updated() {
+            self.toast(tf("ttlcd was updated to version {}", &[&env!("CARGO_PKG_VERSION")]));
+        }
         self.visible = true;
         w.focus(&self.focus, cx);
         cx.observe_window_visibility(w, |e, v, _, _| e.visible = v.is_visible()).detach();
@@ -873,9 +883,69 @@ impl Editor {
     }
 
     /// Ends the program, handing the panel over to a background process when `keep` is set.
+    /// A new version that was downloaded meanwhile is installed on the way out.
     pub fn quit(&mut self, keep: bool, _: &mut Context<Self>) {
+        if updater::can_install_alone() {
+            self.save_now();
+            let after = if keep { After::Background } else { After::Nothing };
+            match updater::install(after) {
+                Ok(Some(exe)) => super::finish(&self.faces, false, Some((exe, after))),
+                // the installer starts the background process once it is done
+                Ok(None) => self.quit_now(false),
+                Err(_) => {}
+            }
+        }
+        self.quit_now(keep)
+    }
+    fn quit_now(&mut self, keep: bool) {
         self.save_now();
-        super::finish(&self.faces, keep)
+        super::finish(&self.faces, keep, None)
+    }
+
+    // ---------- updates ----------
+    /// The update button: downloads the new version if it has to, installs it and opens it.
+    pub fn update_now(&mut self, cx: &mut Context<Self>) {
+        match updater::status() {
+            Status::Manual(_) => open_url(updater::PAGE),
+            Status::Ready(_) => self.update_now = true,
+            Status::Available(_) => {
+                self.update_now = true;
+                updater::check(true);
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+    fn poll_update(&mut self, cx: &mut Context<Self>) {
+        let now = updater::status();
+        if now != self.seen_update {
+            if let (Status::Failed(e), true) = (&now, self.update_now) {
+                self.update_now = false;
+                self.toast(tf("Not updated: {}", &[e]));
+            }
+            self.seen_update = now.clone();
+            cx.notify();
+        }
+        // videos being sent to the cooler must not be cut short
+        if self.update_now && matches!(now, Status::Ready(_)) && !self.face_videos.in_use() {
+            self.update_now = false;
+            self.save_now();
+            match updater::install(After::Editor) {
+                Ok(Some(exe)) => super::finish(&self.faces, false, Some((exe, After::Editor))),
+                Ok(None) => self.toast(t("Updating… ttlcd closes and opens again by itself")),
+                Err(e) => self.toast(tf("Not updated: {}", &[&e])),
+            }
+            cx.notify();
+        }
+    }
+    /// The new version offered in the top bar, with the text of its button.
+    pub fn update_offer(&self) -> Option<String> {
+        match &self.seen_update {
+            Status::Available(v) | Status::Manual(v) | Status::Ready(v) => Some(tf("Update to {}", &[v])),
+            Status::Downloading(_, p) if self.update_now => Some(tf("Downloading… {}%", &[p])),
+            Status::Installing => Some(t("Updating…").into()),
+            _ => None,
+        }
     }
 
     // ---------- USB permission and CPU temperature ----------
