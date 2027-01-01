@@ -15,13 +15,15 @@
 
 <a href="#download">Download</a> · <a href="#o-que-faz">O que faz</a> · <a href="#minecube-360">MineCube 360</a> · <a href="#linha-de-comando">Linha de comando</a> · <a href="#compilar">Compilar</a> · <a href="#créditos">Créditos</a>
 
-<img src="docs/images/editor.png" alt="O editor do ttlcd com o painel Cubo" width="860">
+<img src="docs/images/editor.pt-BR.png" alt="O editor do ttlcd com o painel Cubo" width="860">
+
+<sub>O editor com um MineCube 360, com um tema em cada face. As imagens desta página usam um cubo simulado e leituras de exemplo.</sub>
 
 </div>
 
 O ttlcd é um editor e transmissor para o LCD dos water coolers da Thermaltake, escrito em Rust. Monte uma tela com relógio, sensores, imagens e vídeos, e ela vai para o painel exatamente como você vê. Funciona com o **TH360 V3 Ultra** e com o [**MineCube 360 Ultra ARGB**](#minecube-360), de quatro faces.
 
-O programa é um arquivo só: ~7 MB no Windows e ~11 MB no Linux, sem runtime para instalar. O protocolo USB foi obtido por engenharia reversa do app oficial e está documentado em [docs/PROTOCOL.pt-BR.md](docs/PROTOCOL.pt-BR.md).
+O programa é um arquivo só, com ~28 MB no Linux, sem runtime para instalar. O protocolo USB foi obtido por engenharia reversa do app oficial e está documentado em [docs/PROTOCOL.pt-BR.md](docs/PROTOCOL.pt-BR.md).
 
 > [!IMPORTANT]
 > **Testado apenas com o Thermaltake TH360 V3 Ultra** (LCD na bomba, USB `264a:2348`, 720×720, firmware V1.0.6) e com o **Thermaltake MineCube 360 Ultra ARGB** (quatro faces de LCD, USB `264a:22c5`, 720×720 cada, firmware V1.0.10). O MineCube só foi testado no Windows.
@@ -31,10 +33,22 @@ O programa é um arquivo só: ~7 MB no Windows e ~11 MB no Linux, sem runtime pa
 
 |                          | TT LCD Screen (oficial) | ttlcd |
 |--------------------------|-------------------------|-------|
-| Instalação               | ~480 MB (Electron, ffmpeg, OpenCV…) | programa de ~7–11 MB (+ ffmpeg e LibreHardwareMonitor no pacote) |
-| RAM (transmitindo)       | centenas de MB          | ~47 MB em serviço, ~110 MB com o editor aberto |
+| Instalação               | ~480 MB (Electron, ffmpeg, OpenCV…) | programa de ~28 MB no Linux (+ ffmpeg e LibreHardwareMonitor no pacote) |
+| RAM (transmitindo)       | centenas de MB          | ~47 MB em serviço, ~180 MB com o editor aberto (Linux) |
 | Linux                    | não                     | sim |
 | Vídeo no painel          | sim                     | sim, 60 fps estáveis, qualidade adaptativa |
+
+## Por dentro
+
+<p align="center"><img src="docs/images/sensors.png" alt="O tema Sensores, com a lista de sensores à direita" width="860"></p>
+
+<p align="center"><sub>Clique em um sensor para colocar na tela. A interface também está em português.</sub></p>
+
+<p align="center"><img src="docs/images/colors.png" alt="O editor em violeta, claro e laranja" width="860"></p>
+
+<p align="center"><sub>A janela vem com oito conjuntos de cores, e você pode escolher as suas.</sub></p>
+
+<p align="center"><img src="docs/images/appearance.pt-BR.png" alt="A página Aparência das configurações" width="640"></p>
 
 ## Temas incluídos
 
@@ -46,7 +60,7 @@ O programa é um arquivo só: ~7 MB no Windows e ~11 MB no Linux, sem runtime pa
 
 Baixe em **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. Os pacotes já trazem tudo o que é preciso, sem nenhum download extra.
 
-O suporte ao MineCube começa na versão 0.14.0.
+O suporte ao MineCube começa na versão 0.14.0. O editor novo e os vídeos do TH360 começam na versão 0.15.0.
 
 | Pacote | Conteúdo |
 |---|---|
@@ -91,7 +105,7 @@ sh install.sh                          # ttlcd + ffmpeg, atalho no menu, regra u
 sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar o painel na suspensão
 ```
 
-- Depende só da glibc ≥ 2.28. X11/Wayland, OpenGL e NVML são carregados na hora, se existirem.
+- Depende só da glibc ≥ 2.28. O resto todo desktop com X11 ou Wayland já tem: libxcb, libxkbcommon e libxkbcommon-x11, que o ttlcd precisa para abrir, e Vulkan, que desenha o editor. O NVML é carregado na hora, se existir.
 - As temperaturas vêm direto do kernel (hwmon), sem programa extra.
 - Sem a regra udev, o LCD só abre como root.
 - Para rodar sem instalar: `chmod +x ttlcd && ./ttlcd`.
@@ -103,20 +117,21 @@ sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar
 - **Modo editor completo**, com o que você vê sendo exatamente o que vai para o LCD (mesmo renderizador):
   - widgets: texto com variáveis (`{cpu.temp:u}`), sensor, relógio/data (vários idiomas), medidor circular, barra, gráfico histórico, imagem, GIF/vídeo, retângulo, círculo e linha;
   - mover, redimensionar e girar com o mouse; seleção múltipla e por caixa; guias inteligentes de alinhamento; grade com encaixe; zoom e pan;
-  - camadas (ordem, mostrar/ocultar, travar, renomear com duplo clique), alinhar e distribuir;
+  - lista de temas com a imagem de cada um; camadas (ordem, mostrar/ocultar, travar, renomear com duplo clique), alinhar e distribuir;
   - copiar, colar, duplicar e desfazer/refazer (200 passos); salvamento automático;
   - estilo de texto: qualquer fonte do sistema ou embutida (Montserrat, Rajdhani), cor com transparência, negrito, alinhamento, espaçamento, sombra com desfoque e contorno;
   - medidores e barras com faixa, ângulos, espessura e gradiente de cor pelo valor.
 - **Mídia ("upload")**: imagens, GIFs e vídeos (mp4, mkv, webm, mov…) como fundo ou como widget. Arraste os arquivos para a janela; eles são copiados para dentro do tema.
 - **Temas**: vários temas, troca com um clique, duplicar, renomear, exportar/importar (pasta com `theme.json` e mídias). Vem com 3 temas prontos.
-- **Idiomas**: interface em inglês (padrão) e português — troque em Configurações → Idioma.
+- **Cores da janela**: Configurações → Aparência tem cores prontas, incluindo uma clara, e deixa você escolher o destaque, o fundo, os painéis e o texto. Os temas do LCD não mudam.
+- **Idiomas**: interface em inglês (padrão) e português — troque em Configurações → Geral.
 
 ### Painel
 
-- **Painel**: brilho, rotação 0/90/180/270, desligar/ligar a tela, transmissão liga/desliga, reconexão automática e acordar a tela (`power resume`) como o app oficial. Em Configurações → Barra de cima dá para esconder o número de série e a versão do firmware.
+- **Painel**: brilho, rotação 0/90/180/270, desligar/ligar a tela, transmissão liga/desliga, reconexão automática e acordar a tela (`power resume`) como o app oficial. Brilho e ligar/desligar a tela ficam na barra de cima; o resto fica em Configurações → LCD, onde também dá para esconder o número de série e a versão do firmware.
 - **MineCube 360**: quatro faces, cada uma com o próprio tema, painel com o cubo em 3D ao vivo, vídeos de início e de espera guardados nas faces e vídeos que dão a volta no cubo. Veja [MineCube 360](#minecube-360).
-- **Sem transmissão**: Configurações → Sem transmissão escolhe entre mostrar o vídeo de espera e apagar a tela. A escolha fica gravada no painel. "Desligar tela", no menu Painel, apaga a tela nos dois casos.
-- **Vídeos no TH360 V3 Ultra**: Painel → Vídeos da tela troca os vídeos de início e de espera. Veja [Vídeos no TH360](#vídeos-no-th360).
+- **Sem transmissão**: Configurações → LCD escolhe entre mostrar o vídeo de espera e apagar a tela. A escolha fica gravada no painel. O botão da lua, na barra de cima, apaga a tela nos dois casos.
+- **Vídeos no TH360 V3 Ultra**: o botão **Vídeos da tela** na barra de cima troca os vídeos de início e de espera. Veja [Vídeos no TH360](#vídeos-no-th360).
 
 ### Sensores
 
@@ -127,7 +142,7 @@ sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar
 ### Em segundo plano
 
 - **Serviço**: `ttlcd --headless` transmite sem janela; pode iniciar com o sistema; ao fechar o editor, pode continuar em segundo plano.
-- **Ícone na bandeja** (como Steam/Discord): minimizar o editor manda ele para a bandeja. Clique no ícone para voltar; botão direito tem "Abrir editor", "Desligar/ligar tela" e "Sair". O ícone também aparece no modo segundo plano.
+- **Ícone na bandeja** (como Steam/Discord): minimizar o editor manda ele para a bandeja. Clique no ícone para voltar; botão direito tem "Abrir editor", "Desligar/ligar tela" e "Sair". O ícone também aparece no modo segundo plano. Para gastar menos memória, ligue Configurações → Geral → "Economizar memória ao minimizar": o editor fecha e só o tema continua rodando.
 - **Instância única**: abrir o editor com o serviço rodando faz o serviço ceder o painel. `ttlcd ctl suspend|resume|reload|quit` controla a instância em execução.
 
 ## MineCube 360
@@ -161,11 +176,11 @@ O painel Cubo, no alto do painel esquerdo, mostra um cubo 3D com a imagem ao viv
 
 - Arraste para girar o cubo. Duplo clique volta à posição inicial.
 - Clique num lado, ou na aba de uma face, para selecionar essa face. O cubo gira para mostrá-la.
-- O lado selecionado tem contorno verde contínuo, e o lado virado para você, tracejado. Na aba Todas, todos os lados visíveis que têm tela ficam contornados.
-- A linha embaixo do cubo diz qual lado está virado para você e qual está selecionado, num nome só quando são o mesmo.
+- O lado selecionado tem contorno azul contínuo, e o lado virado para você, tracejado. Na aba Todas, todos os lados visíveis que têm tela ficam contornados.
+- A linha embaixo do cubo diz qual lado está virado para você e qual está selecionado.
 - Uma face pausada no vídeo de espera aparece escura, com a marca "em espera".
 
-O painel Cubo, as abas das faces, o item Painel → Vídeos das faces e a janela Vídeos das faces só aparecem quando o ttlcd é aberto com o cubo conectado, e somem uns 5 segundos depois que o cubo para de responder. Se você conectar o cubo com o ttlcd já aberto, feche e abra o ttlcd de novo.
+O painel Cubo, as abas das faces, o item Configurações → LCD → Vídeos das faces e a janela dele só aparecem quando o ttlcd é aberto com o cubo conectado, e somem uns 5 segundos depois que o cubo para de responder. Se você conectar o cubo com o ttlcd já aberto, feche e abra o ttlcd de novo.
 
 </details>
 
@@ -179,11 +194,11 @@ Cada face guarda dois vídeos próprios:
 
 Feche antes o TT LCD Screen e o SignalRGB. O ttlcd se recusa a enviar vídeos enquanto um deles transmite para as faces, porque os quadros deles corromperiam o envio.
 
-<p align="center"><img src="docs/images/face-videos.png" alt="A janela Vídeos das faces" width="760"></p>
+<p align="center"><img src="docs/images/face-videos.pt-BR.png" alt="A janela Vídeos das faces" width="760"></p>
 
 No editor:
 
-1. Abra **Painel → Vídeos das faces**.
+1. Clique em **Vídeos das faces** na barra de cima (também em Configurações → LCD e Configurações → Vídeo).
 2. Na linha de uma face, ou na linha **Todas as faces**, clique em **Vídeo de início** ou **Vídeo de espera** e escolha:
    - **De um arquivo...**: qualquer MP4 no formato descrito abaixo.
    - **Vídeos da TT**: os vídeos que vêm com o TT LCD Screen, se ele estiver instalado.
@@ -268,7 +283,7 @@ Essa disposição foi feita num cubo montado com o lado sem tela para baixo. Num
 
 O app oficial não oferece isso, mas o TH360 V3 Ultra aceita vídeos de início e de espera próprios. O de início toca uma vez quando a tela liga. O de espera vem logo depois, até a tela apagar ou algo ser transmitido para ela.
 
-Abra **Painel → Vídeos da tela**, escolha um MP4, e o ttlcd envia o vídeo e reinicia a tela. Pela linha de comando, com o editor fechado:
+Clique em **Vídeos da tela** na barra de cima (também em Configurações → LCD e Configurações → Vídeo), escolha um MP4, e o ttlcd envia o vídeo e reinicia a tela. Pela linha de comando, com o editor fechado:
 
 ```
 ttlcd-cli logo panel intro.mp4
@@ -316,7 +331,9 @@ cargo build --release                 # Linux ou Windows (MSVC)
 cargo test                            # testes byte a byte contra o tráfego real do app oficial
 ```
 
+No Linux, para compilar são precisos os pacotes de desenvolvimento de libxcb, libxkbcommon e libxkbcommon-x11 (Debian/Ubuntu: `libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev`; Arch: `libxcb libxkbcommon libxkbcommon-x11`).
 Com a toolchain GNU no Windows sem Visual Studio, use o WinLibs no PATH (só pelo `dlltool` e por algumas bibliotecas de importação; o `build.rs` cuida disso).
+O fluxo `release` do GitHub Actions gera os quatro pacotes e os anexa a um rascunho de release. O binário do Linux é compilado no AlmaLinux 8 (glibc 2.28).
 O binário Linux também pode ser gerado a partir do Windows: `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
 Os binários do Windows também podem ser gerados no Linux com MinGW: `cargo build --release --target x86_64-pc-windows-gnu`. Isso gera o `ttlcd.exe` e o `ttlcd-cli.exe`.
 
@@ -334,7 +351,7 @@ src/split.rs      corta um vídeo de cubo aberto nos quatro vídeos das faces
 src/render/       renderizador (tiny-skia + ab_glyph), mídia (imagem, GIF, vídeo via ffmpeg)
 src/engine.rs     ritmo de quadros por prazo, JPEG com qualidade adaptativa, prévia
 src/sensors/      sysinfo, hwmon, NVML, LibreHardwareMonitor, HWiNFO, biblioteca de sensores do TT LCD Screen
-src/gui/          editor (egui): canvas, propriedades, camadas, temas, painel Cubo, janela Vídeos das faces
+src/gui/          editor (GPUI): canvas, propriedades, camadas, temas, configurações, painel Cubo, janela Vídeos das faces
 src/i18n.rs       inglês / português
 ```
 

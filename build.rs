@@ -49,6 +49,10 @@ fn main() {
     if os == "windows" && env == "gnu" {
         icon_resource();
     }
+    if os == "windows" && env == "msvc" {
+        println!("cargo:rerun-if-changed=assets/ttlcd.ico");
+        let _ = embed_resource::compile("assets/ttlcd.rc", embed_resource::NONE).manifest_optional();
+    }
     if os != "windows" || env != "gnu" {
         return;
     }

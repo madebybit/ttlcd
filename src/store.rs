@@ -35,10 +35,39 @@ pub struct Settings {
     pub language: String,
     /// minimizing the editor hides it to the tray icon
     pub minimize_to_tray: bool,
+    /// colors of the editor window (the themes on the LCD have their own)
+    pub gui_colors: GuiColors,
+    /// minimizing to the tray closes the editor and leaves only the light background process
+    pub tray_saves_memory: bool,
     /// MineCube face label ("USB1".."USB4") -> theme id shown on that face
     pub face_themes: std::collections::BTreeMap<String, String>,
     /// the top bar leaves out the panel's serial number and firmware version
     pub hide_device_id: bool,
+}
+
+/// The colors of the editor window a person can pick; the other shades come from these.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GuiColors {
+    pub background: Color,
+    pub panels: Color,
+    pub text: Color,
+    pub accent: Color,
+}
+
+impl GuiColors {
+    pub const fn new(background: u32, panels: u32, text: u32, accent: u32) -> Self {
+        const fn c(v: u32) -> Color {
+            Color([(v >> 16) as u8, (v >> 8) as u8, v as u8, 255])
+        }
+        Self { background: c(background), panels: c(panels), text: c(text), accent: c(accent) }
+    }
+}
+
+impl Default for GuiColors {
+    fn default() -> Self {
+        Self::new(0x08090c, 0x111217, 0xf1f3f8, 0x29d3ff)
+    }
 }
 
 impl Default for Settings {
@@ -60,6 +89,8 @@ impl Default for Settings {
             cpu_sensor_asked: false,
             language: "en".into(),
             minimize_to_tray: true,
+            gui_colors: GuiColors::default(),
+            tray_saves_memory: false,
             face_themes: Default::default(),
             hide_device_id: false,
         }
@@ -94,6 +125,14 @@ impl Settings {
     /// Theme id for a face; an empty label (single-panel coolers) uses the active theme.
     pub fn theme_for(&self, label: &str) -> String {
         self.face_themes.get(label).cloned().unwrap_or_else(|| self.active_theme.clone())
+    }
+    /// Records the theme each face shows now. A face without an entry follows `active_theme`,
+    /// so it would change along with the face being edited.
+    pub fn pin_faces<'a>(&mut self, labels: impl Iterator<Item = &'a str>) {
+        for l in labels.filter(|l| !l.is_empty()) {
+            let id = self.theme_for(l);
+            self.face_themes.insert(l.to_string(), id);
+        }
     }
     pub fn locale(&self) -> chrono::Locale {
         chrono::Locale::try_from(self.locale_code()).unwrap_or(chrono::Locale::en_US)
@@ -246,5 +285,22 @@ mod rotation_tests {
         let old: Settings = serde_json::from_str(r#"{"rotation":90}"#).unwrap();
         assert_eq!(old.rotation, Some(90));
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().rotation, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn pinned_faces_do_not_follow_the_active_theme() {
+        let mut s = Settings { active_theme: "clock".into(), ..Default::default() };
+        s.face_themes.insert("USB2".into(), "sensors".into());
+        s.pin_faces(["USB1", "USB2", "USB3", ""].into_iter());
+        s.active_theme = "clock-front".into();
+        assert_eq!(s.theme_for("USB1"), "clock");
+        assert_eq!(s.theme_for("USB2"), "sensors");
+        assert_eq!(s.theme_for("USB3"), "clock");
+        assert!(!s.face_themes.contains_key(""));
     }
 }

@@ -1,0 +1,108 @@
+# Builds the four release packages and attaches them to a draft release, to be reviewed and
+# published by hand. A picture of the editor open on Windows is in the packages-windows artifact.
+# ffmpeg and LibreHardwareMonitor come from the packages of release VENDOR.
+name: release
+on:
+  workflow_dispatch:
+env:
+  VENDOR: "0.14.0"
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # glibc 2.28, so the binary also runs on older distributions
+      - name: build on AlmaLinux 8
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src almalinux:8 sh -ec '
+            dnf -q -y --enablerepo=powertools install gcc gcc-c++ make cmake pkgconf-pkg-config libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel fontconfig-devel
+            curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            . "$HOME/.cargo/env"
+            cargo build --release --locked --target x86_64-unknown-linux-gnu
+            chown -R '"$(id -u):$(id -g)"' target'
+      - name: package
+        run: |
+          mkdir -p vendor/linux /tmp/v
+          gh release download "v$VENDOR" -p "*linux-x64.tar.gz" -D /tmp/v
+          tar xzf /tmp/v/*.tar.gz -C /tmp/v
+          cp /tmp/v/ttlcd-*/ffmpeg vendor/linux/
+          curl -sSfL -o /tmp/appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          sudo ln -s /tmp/appimagetool /usr/local/bin/appimagetool
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          SKIP_BUILD=1 sh packaging/linux/make-appimage.sh
+          sh packaging/linux/make-tarball.sh
+          B=target/x86_64-unknown-linux-gnu/release/ttlcd
+          readelf -d $B | grep NEEDED
+          objdump -T $B | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-linux
+          path: dist/ttlcd-*
+          compression-level: 0
+  windows:
+    runs-on: windows-latest
+    env:
+      # no Visual C++ runtime to install
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked
+      - name: package
+        shell: pwsh
+        run: |
+          $v = "$env:RUNNER_TEMP\v"
+          gh release download "v$env:VENDOR" -p "*windows-x64.zip" -D $v
+          Expand-Archive (Get-Item "$v\*.zip") "$v\x"
+          New-Item -ItemType Directory -Force vendor\windows | Out-Null
+          Copy-Item "$v\x\ffmpeg.exe" vendor\windows
+          Copy-Item -Recurse "$v\x\sensores" vendor\windows\sensores
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          packaging\make-release.ps1
+          packaging\make-installer.ps1 -NoBuild
+      - name: install, open the editor and take a picture
+        shell: pwsh
+        run: |
+          $s = Get-Item dist\*-setup.exe
+          Start-Process $s -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER' -Wait
+          $d = "$env:LOCALAPPDATA\Programs\ttlcd"
+          & "$d\ttlcd-cli.exe" --help | Select-Object -First 5
+          $p = Start-Process "$d\ttlcd.exe" -PassThru
+          Start-Sleep 20
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size)
+          $i.Save("$PWD\dist\windows-check.png")
+          if ($p.HasExited) { throw "ttlcd closed by itself: $($p.ExitCode)" }
+          Stop-Process $p
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: packages-windows
+          path: |
+            dist/*.zip
+            dist/*.exe
+            dist/*.png
+          compression-level: 0
+  draft:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          (cd dist && sha256sum ttlcd-* | tee SHA256.txt)
+          gh release view "v$VER" >/dev/null 2>&1 || gh release create "v$VER" --draft --target "$GITHUB_SHA" --title "ttlcd $VER" --notes-file dist/SHA256.txt
+          [ "$(gh release view "v$VER" --json isDraft -q .isDraft)" = true ] || { echo "v$VER is already published"; exit 1; }
+          gh release upload "v$VER" dist/ttlcd-* --clobber
