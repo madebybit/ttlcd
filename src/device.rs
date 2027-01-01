@@ -100,7 +100,8 @@ pub struct DeviceConfig {
     /// Word the product string must contain, e.g. "USB2" for one MineCube face.
     pub product: Option<String>,
     pub brightness: u8,
-    /// None keeps the rotation the panel reports; Some(d) is applied on connect.
+    /// None keeps the rotation the panel reports; Some(d) is applied on connect. MineCube faces
+    /// always keep theirs.
     pub rotation: Option<u16>,
     pub debug: bool,
 }
@@ -174,8 +175,15 @@ impl DeviceHandle {
     }
 }
 
+/// Rotation to send on connect: the saved one when the panel reports another. None for MineCube
+/// faces, whose rotation is set for their position on the cube.
+fn rotation_to_apply(pid: u16, saved: Option<u16>, reported: Option<u64>) -> Option<u16> {
+    saved.filter(|&r| pid != MINECUBE_PID && reported != Some(r as u64))
+}
+
 struct Conn {
     dev: HidDevice,
+    pid: u16,
     reader: p::FrameReader,
     seq: u32,
 }
@@ -300,7 +308,7 @@ impl Worker {
         let d = list.first().ok_or("Thermaltake LCD not found")?;
         self.log(&format!("open {} pid {:04x} sn {}", d.path, d.product_id, d.serial));
         let dev = HidDevice::open(&d.path).map_err(|e| format!("open {}: {e}", d.path))?;
-        self.conn = Some(Conn { dev, reader: p::FrameReader::default(), seq: 0 });
+        self.conn = Some(Conn { dev, pid: d.product_id, reader: p::FrameReader::default(), seq: 0 });
         self.status.lock().unwrap().serial = d.serial.clone();
         Ok(())
     }
@@ -331,11 +339,10 @@ impl Worker {
         self.command("realtimeDisplay", Some(r#"{"enable":true}"#), 15, Duration::from_secs(1))?;
         let b = format!(r#"{{"value":{}}}"#, self.cfg.brightness.min(100));
         let _ = self.command("brightness", Some(&b), 2, Duration::from_millis(300));
-        if let Some(rot) = self.cfg.rotation {
-            if props["degree"].as_u64() != Some(rot as u64) {
-                let r = format!(r#"{{"degree":{rot}}}"#);
-                let _ = self.command("rotate", Some(&r), 2, Duration::from_millis(300));
-            }
+        let pid = self.conn.as_ref().map_or(0, |c| c.pid);
+        if let Some(rot) = rotation_to_apply(pid, self.cfg.rotation, props["degree"].as_u64()) {
+            let r = format!(r#"{{"degree":{rot}}}"#);
+            let _ = self.command("rotate", Some(&r), 2, Duration::from_millis(300));
         }
         self.set_state(State::Ready, "streaming");
         self.last_sent = Instant::now() - Duration::from_secs(10);
@@ -394,7 +401,8 @@ impl Worker {
             }
             Cmd::Rotate(d) => {
                 self.cfg.rotation = Some(d);
-                if self.conn.is_some() && !self.suspended {
+                let fixed = self.conn.as_ref().is_some_and(|c| c.pid == MINECUBE_PID);
+                if self.conn.is_some() && !self.suspended && !fixed {
                     let r = format!(r#"{{"degree":{d}}}"#);
                     if let Err(e) = self.command("rotate", Some(&r), 1, Duration::from_millis(200)) {
                         self.log(&e);
@@ -502,5 +510,19 @@ impl Worker {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{rotation_to_apply as r, MINECUBE_PID};
+
+    #[test]
+    fn saved_rotation_goes_to_single_panels_only() {
+        assert_eq!(r(0x2348, Some(90), Some(0)), Some(90));
+        assert_eq!(r(0x2348, Some(0), Some(180)), Some(0));
+        assert_eq!(r(0x2348, Some(90), Some(90)), None);
+        assert_eq!(r(0x2348, None, Some(90)), None);
+        assert_eq!(r(MINECUBE_PID, Some(0), Some(90)), None);
     }
 }

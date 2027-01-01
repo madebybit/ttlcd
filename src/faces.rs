@@ -111,6 +111,7 @@ pub fn start(s: &Settings, hub: &Arc<SensorHub>, debug: bool, theme: Option<&str
             if !label.is_empty() {
                 cfg.product = Some(label.clone());
                 cfg.pid = Some(device::MINECUBE_PID);
+                cfg.rotation = None;
             }
             let dev = DeviceHandle::spawn(cfg);
             let id = theme.map(str::to_string).unwrap_or_else(|| s.theme_for(&label));

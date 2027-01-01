@@ -112,7 +112,7 @@ pub fn device_config(s: &store::Settings, debug: bool) -> device::DeviceConfig {
         serial: None,
         product: None,
         brightness: s.brightness,
-        rotation: None,
+        rotation: Some(s.rotation),
         debug,
     }
 }
@@ -255,6 +255,9 @@ pub fn run_background(faces: Vec<faces::Face>, ipc_rx: Option<gui::IpcRx>) {
                             f.engine.quality.store(s.jpeg_quality as u32, Ordering::Relaxed);
                             *f.engine.locale.lock().unwrap() = s.locale();
                             f.dev.send(device::Cmd::Brightness(s.brightness));
+                            if f.label.is_empty() {
+                                f.dev.send(device::Cmd::Rotate(s.rotation));
+                            }
                         }
                     }
                     ipc::Msg::Show => {}
