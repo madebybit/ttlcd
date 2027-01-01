@@ -1,0 +1,26 @@
+name: task-test
+on:
+  push:
+    branches: [claude/project-thread-p0zllq]
+    paths: [.github/workflows/task-test.yml]
+permissions: {contents: read}
+jobs:
+  t:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --bin ttlcd -- --include-ignored --nocapture task
+      # an old task whose program was ended: ttlcd must start it again by itself
+      - shell: pwsh
+        run: |
+          cargo build --locked --bin ttlcd
+          $n = 'ttlcd LibreHardwareMonitor'
+          schtasks /Create /F /TN $n /SC ONLOGON /RL HIGHEST /TR 'C:\Windows\System32\charmap.exe'
+          $p = Start-Process (Get-Item target\debug\ttlcd.exe) -ArgumentList '--headless' -PassThru
+          foreach ($round in 1, 2) {
+            foreach ($i in 1..150) { Start-Sleep 1; $c = Get-Process charmap -ErrorAction SilentlyContinue; if ($c) { break } }
+            if (-not $c) { throw "round ${round}: not started" }
+            "RESULT round ${round}: started after $i s"
+            Stop-Process $c; Start-Sleep 2
+          }
+          Stop-Process $p

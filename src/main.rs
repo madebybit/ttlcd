@@ -132,16 +132,20 @@ pub fn sensor_config(s: &store::Settings) -> sensors::SensorConfig {
     sensors::SensorConfig { interval_ms: s.sensor_interval_ms, lhm_url: (!s.lhm_url.trim().is_empty()).then(|| s.lhm_url.trim().to_string()) }
 }
 
-/// Windows: if the CPU temperature is missing but the LHM logon task exists (LHM was closed),
-/// start it again through the task (no UAC prompt).
+/// Windows: whenever the CPU temperature is missing but the LHM logon task exists (LHM was
+/// closed), start it again through the task (no UAC prompt). Keeps looking, because tasks made
+/// by version 0.15.1 and older are ended by Windows after 3 days.
 pub fn ensure_cpu_sensor(hub: Arc<sensors::SensorHub>) {
     if !cfg!(windows) {
         return;
     }
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(4));
-        if hub.snapshot().get("cpu.temp").is_none() && cpu_sensor::task_exists() {
-            cpu_sensor::start_via_task();
+        loop {
+            if hub.snapshot().get("cpu.temp").is_none() && cpu_sensor::task_exists() {
+                cpu_sensor::start_via_task();
+            }
+            std::thread::sleep(std::time::Duration::from_secs(120));
         }
     });
 }
