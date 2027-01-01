@@ -69,7 +69,7 @@ The device sometimes repeats a reply; match replies by `AckNumber`.
 | `brightness` | `{"value":0..100}` | Brightness. |
 | `rotate` | `{"degree":0\|90\|180\|270}` | Rotation, applied by the panel itself. |
 | `power` | `{"event":"resume"\|"suspend"\|"shutdown"}` | `suspend` turns the panel off (brightness becomes 0). `resume` turns it back on (brightness 100, `bootFinish` 0 while the screen restarts). |
-| `displayInSleep` | `{"enable":true\|false}` | What the panel does when it is suspended or gets nothing for `timeout` seconds: `true` shows the standby video, `false` turns the screen off. Read in the MineCube firmware. |
+| `displayInSleep` | `{"enable":true\|false}` | What the panel does when it is suspended or gets nothing for `timeout` seconds: `true` shows the standby video, `false` turns the screen off. Read in the MineCube firmware; `true` was then tried on a TH360 V3 Ultra and its standby video stayed on. |
 
 These command names appear in the app, but their format was not observed: `recovery`, `sysinfoDisplay`, `fanLCDSet`, `mediaDelete`, `config`, `factoryTest`.
 There is also a file upload (headers `FileName`, `FileBlockId`, `FileSize`, `ContentRange`, `Counter`, `Option`) used for media and firmware.
