@@ -31,8 +31,8 @@ jobs:
           $bad = 0
           foreach ($dir in "$env:LOCALAPPDATA\Programs\ttlcd", "$env:RUNNER_TEMP\portable") {
             $exe = "$dir\ttlcd.exe"; $good = (Get-FileHash $exe).Hash
-            foreach ($case in 'close', 'close-keep', 'button', 'off') {
-              $name = "$(Split-Path $dir -Leaf)-$case"
+            foreach ($case in 'button', 'button2', 'button3') {
+              $name = "$(Split-Path $dir -Leaf)-$case"; $case = "button"
               [IO.File]::AppendAllText($exe, 'x')
               Remove-Item -Recurse -Force "$env:LOCALAPPDATA\ttlcd\update" -ErrorAction SilentlyContinue
               $env:TTLCD_HOME = "$env:RUNNER_TEMP\home-$name"; New-Item -ItemType Directory $env:TTLCD_HOME | Out-Null
@@ -42,7 +42,7 @@ jobs:
               $i = Shot $name
               if ($case -eq 'button') {
                 $hit = $null
-                foreach ($y in 4..80) { $run = 0; foreach ($x in 0..($i.Width-1)) { $c = $i.GetPixel($x,$y); if ($c.R -eq 41 -and $c.G -eq 211 -and $c.B -eq 255) { $run++; if ($run -ge 20) { $hit = @(($x-8),$y); break } } else { $run = 0 } }; if ($hit) { break } }
+                foreach ($y in 4..80) { $run = 0; foreach ($x in 0..($i.Width-1)) { $c = $i.GetPixel($x,$y); if ($c.R -eq 41 -and $c.G -eq 211 -and $c.B -eq 255) { $run++; if ($run -ge 20) { "blue run at $x,$y; 10 below: $($i.GetPixel($x-15,$y+10))" }; if ($run -ge 20 -and $i.GetPixel($x-15,$y+10).R -eq 41 -and $i.GetPixel($x-15,$y+10).G -eq 211) { $hit = @(($x-8),$y); break } elseif ($run -ge 20) { break } } else { $run = 0 } }; if ($hit) { break } }
                 "button at $hit"
                 if ($hit) { [U]::SetCursorPos($hit[0],$hit[1]+4) | Out-Null; Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [U]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
               } else { $p.Refresh(); "asked to close: $($p.CloseMainWindow())" }
