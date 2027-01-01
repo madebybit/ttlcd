@@ -77,8 +77,9 @@ Usage:
   ttlcd themes               list installed themes
   ttlcd sensors              show detected sensors
   ttlcd logo <face> <file>   set a face's boot video (front|right|top|left|all, MP4)
+  ttlcd logo|standby panel <file>  set the boot or standby video of the TH360 V3 Ultra (MP4)
   ttlcd standby <face> <file>  set a face's standby video (front|right|top|left|all)
-  ttlcd reboot <face>        restart a face (front|right|top|left|all)
+  ttlcd reboot <face>        restart a face, or the TH360 (front|right|top|left|all|panel)
   ttlcd sync <face>          restart the standby video on faces in step (front|right|top|left|all)
   ttlcd split <cube.mp4> <dir>  split an unfolded-cube video (2160x1440: Top above Front,
                              Left | Front | Right) into front/right/top/left.mp4 (needs ffmpeg)
@@ -98,8 +99,9 @@ Uso:
   ttlcd themes               lista temas instalados
   ttlcd sensors              mostra os sensores detectados
   ttlcd logo <face> <arquivo>  define o vídeo de início de uma face (front|right|top|left|all, MP4)
+  ttlcd logo|standby panel <arquivo>  define o vídeo de início ou de espera do TH360 V3 Ultra (MP4)
   ttlcd standby <face> <arquivo>  define o vídeo de espera de uma face (front|right|top|left|all)
-  ttlcd reboot <face>        reinicia uma face (front|right|top|left|all)
+  ttlcd reboot <face>        reinicia uma face, ou o TH360 (front|right|top|left|all|panel)
   ttlcd sync <face>          recomeça juntos os vídeos de espera das faces (front|right|top|left|all)
   ttlcd split <cubo.mp4> <pasta>  divide um vídeo de cubo aberto (2160x1440: Top acima de Front,
                              Left | Front | Right) em front/right/top/left.mp4 (requer ffmpeg)
@@ -115,7 +117,8 @@ pub fn device_config(s: &store::Settings, debug: bool) -> device::DeviceConfig {
         serial: None,
         product: None,
         brightness: s.brightness,
-        rotation: Some(s.rotation),
+        rotation: s.rotation,
+        idle_standby: s.idle_standby,
         debug,
     }
 }
@@ -259,8 +262,13 @@ pub fn run_background(faces: Vec<faces::Face>, ipc_rx: Option<gui::IpcRx>) {
                             f.engine.quality.store(s.jpeg_quality as u32, Ordering::Relaxed);
                             *f.engine.locale.lock().unwrap() = s.locale();
                             f.dev.send(device::Cmd::Brightness(s.brightness));
+                            if let Some(v) = s.idle_standby {
+                                f.dev.send(device::Cmd::IdleStandby(v));
+                            }
                             if f.label.is_empty() {
-                                f.dev.send(device::Cmd::Rotate(s.rotation));
+                                if let Some(r) = s.rotation {
+                                    f.dev.send(device::Cmd::Rotate(r));
+                                }
                             }
                         }
                     }
@@ -369,8 +377,8 @@ fn main() {
         }
         Some("reboot") => {
             let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-            let Some(labels) = pos.get(1).and_then(|f| logo::face_labels(f)) else {
-                say_err!("usage: ttlcd-cli reboot <front|right|top|left|all>");
+            let Some(labels) = pos.get(1).and_then(|f| logo::video_labels(f)) else {
+                say_err!("usage: ttlcd-cli reboot <front|right|top|left|all|panel>");
                 std::process::exit(2)
             };
             if ipc::send("ping").is_some() {
@@ -391,8 +399,8 @@ fn main() {
                 say_err!("usage: ttlcd-cli {c} <front|right|top|left|all> <video.mp4>");
                 std::process::exit(2)
             };
-            let Some(labels) = logo::face_labels(face) else {
-                say_err!("unknown face {face}: use front, right, top, left or all");
+            let Some(labels) = logo::video_labels(face) else {
+                say_err!("unknown face {face}: use front, right, top, left or all, or panel for the TH360");
                 std::process::exit(2)
             };
             if ipc::send("ping").is_some() {
@@ -447,20 +455,14 @@ fn main() {
             }
         }
         Some("info") => {
-            let d = device::DeviceHandle::spawn(device_config(&settings, debug));
-            for _ in 0..200 {
-                let st = d.status();
-                if st.state == device::State::Ready || st.state == device::State::Error {
-                    break;
+            // only asks for the properties: must not wake the screen or apply saved settings
+            match logo::read_props(device_config(&settings, debug).pid, debug) {
+                Ok(p) => say!("{}", serde_json::to_string_pretty(&p).unwrap_or_default()),
+                Err(e) => {
+                    say_err!("{e}");
+                    std::process::exit(1)
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            let st = d.status();
-            say!("estado: {:?} {}", st.state, st.message);
-            if let Some(p) = &st.props {
-                say!("{}", serde_json::to_string_pretty(p).unwrap_or_default());
-            }
-            d.shutdown();
         }
         Some("render") => {
             let id = args.get(1).cloned().unwrap_or_default();

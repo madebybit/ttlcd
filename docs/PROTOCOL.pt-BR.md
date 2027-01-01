@@ -70,6 +70,7 @@ O dispositivo às vezes repete a mesma resposta; associe-a pelo `AckNumber`.
 | `brightness` | `{"value":0..100}` | Brilho. |
 | `rotate` | `{"degree":0\|90\|180\|270}` | Rotação feita pelo próprio painel. |
 | `power` | `{"event":"resume"\|"suspend"\|"shutdown"}` | `suspend` apaga o painel (brilho passa a 0); `resume` reacende (brilho 100, `bootFinish` 0 enquanto reinicia a tela). |
+| `displayInSleep` | `{"enable":true\|false}` | O que o painel faz quando é suspenso ou fica `timeout` segundos sem receber nada: `true` mostra o vídeo de espera, `false` apaga a tela. Lido no firmware do MineCube; `true` foi testado depois em um TH360 V3 Ultra, e o vídeo de espera continuou na tela. |
 
 Nomes de comando que aparecem no app, mas cujo formato não foi observado: `recovery`, `sysinfoDisplay`,
 `fanLCDSet`, `mediaDelete`, `config`, `factoryTest`. Há também upload de arquivos (cabeçalhos
@@ -84,6 +85,20 @@ Nomes de comando que aparecem no app, mas cujo formato não foi observado: `reco
 ```
 
 `brightness: 0` indica painel dormindo. O app então manda `power resume` antes de `realtimeDisplay`.
+
+### Vídeo de início (envio `logo`)
+
+O app oficial não oferece. Foi descoberto no MineCube 360 e depois testado em um TH360 V3 Ultra (`2348`, rotação 90°):
+
+1. `conn`: espere `bootFinish` 1 e leia `degree`. O arquivo se chama `logo_0.mp4` em 0/180° e `logo_1.mp4` em 90/270°.
+2. `transport {"type":"logo","fileSize":<bytes>,"fileName":"logo_1.mp4"}`: a resposta traz `"state":"success"`.
+3. Envie o arquivo nos mesmos blocos `0x5C` das imagens (seção 2). O painel responde ao último com 200 e `AckNumber=0`.
+4. `transported {"fileName":"logo_1.mp4","md5":"<hex>"}`, uma única vez.
+5. `reboot {"enable":true}`: o painel sai do USB, volta em uns 9 s e toca o vídeo novo.
+
+O vídeo de espera vai do mesmo jeito, com `"type":"suspend"` e `suspend_0.mp4` / `suspend_1.mp4`. Com os arquivos enviados em 90°, o TH360 mostrou a espera original depois que a rotação foi para 0°, e a nova de volta em 90°.
+
+No TH360, `space` caiu de 78700 para 78668 depois de um arquivo de 39.540 bytes, o que sugere que ele conta KB.
 
 ## 2. Blocos de imagem em tempo real (`0x5C`)
 

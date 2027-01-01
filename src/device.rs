@@ -13,6 +13,8 @@ pub const VENDOR: u16 = 0x264a;
 /// 0x22c5 = MineCube 360 Ultra face (720x720), one HID device per face, verified.
 pub const KNOWN_PIDS: [u16; 7] = [0x2348, 0x2347, 0x234c, 0x234d, 0x2350, 0x2351, 0x22c5];
 pub const MINECUBE_PID: u16 = 0x22c5;
+/// TH360 V3 Ultra: the single panel whose boot video can be replaced, verified.
+pub const TH360_PID: u16 = 0x2348;
 
 /// Face labels ("USB1".."USB4") of every MineCube face present, sorted. Each face is its own
 /// HID device and its product string ("ThermalTake USB1 Device") names the face.
@@ -40,6 +42,10 @@ pub enum State {
 #[derive(Debug, Clone)]
 pub struct Status {
     pub state: State,
+    /// Product id of the panel last opened (0 before the first one).
+    pub pid: u16,
+    /// The panel's `displayInSleep`; None when it does not report one.
+    pub idle_standby: Option<bool>,
     pub serial: String,
     pub firmware: String,
     pub props: Option<serde_json::Value>,
@@ -58,7 +64,7 @@ impl Status {
 
 impl Default for Status {
     fn default() -> Self {
-        Self { state: State::Searching, serial: String::new(), firmware: String::new(), props: None, message: String::new(), fps: 0.0, send_ms: 0.0, frame_kb: 0.0 }
+        Self { state: State::Searching, pid: 0, idle_standby: None, serial: String::new(), firmware: String::new(), props: None, message: String::new(), fps: 0.0, send_ms: 0.0, frame_kb: 0.0 }
     }
 }
 
@@ -68,6 +74,8 @@ pub enum Cmd {
     Rotate(u16),
     Suspend,
     Resume,
+    /// what the panel does when nothing streams to it: true = standby video, false = screen off
+    IdleStandby(bool),
     Raw(String, Option<String>),
     Shutdown,
     /// stop the thread but leave the panel in real-time mode (hand-over to another process)
@@ -103,12 +111,14 @@ pub struct DeviceConfig {
     /// None keeps the rotation the panel reports; Some(d) is applied on connect. MineCube faces
     /// always keep theirs.
     pub rotation: Option<u16>,
+    /// Standby video (true) or screen off (false) while nothing streams; None keeps the panel's own.
+    pub idle_standby: Option<bool>,
     pub debug: bool,
 }
 
 impl Default for DeviceConfig {
     fn default() -> Self {
-        Self { pid: None, serial: None, product: None, brightness: 100, rotation: None, debug: false }
+        Self { pid: None, serial: None, product: None, brightness: 100, rotation: None, idle_standby: None, debug: false }
     }
 }
 
@@ -181,6 +191,18 @@ fn rotation_to_apply(pid: u16, saved: Option<u16>, reported: Option<u64>) -> Opt
     saved.filter(|&r| pid != MINECUBE_PID && reported != Some(r as u64))
 }
 
+/// `displayInSleep` to send on connect: the saved choice, or else the value `Suspend` had to
+/// change, when the panel reports another. None when the panel does not have the setting.
+fn idle_to_apply(saved: Option<bool>, restore: Option<bool>, reported: Option<bool>) -> Option<bool> {
+    let now = reported?;
+    saved.or(restore).filter(|&w| w != now)
+}
+
+fn reported_idle(props: &serde_json::Value) -> Option<bool> {
+    let v = &props["displayInSleep"];
+    v.as_bool().or_else(|| v.as_i64().map(|n| n != 0))
+}
+
 struct Conn {
     dev: HidDevice,
     pid: u16,
@@ -195,6 +217,8 @@ struct Worker {
     status: Arc<Mutex<Status>>,
     conn: Option<Conn>,
     suspended: bool,
+    /// `displayInSleep` as it was before `Suspend` cleared it to really turn the screen off
+    restore_idle: Option<bool>,
     held: bool,
     sent_seq: u64,
     last_sent: Instant,
@@ -210,7 +234,7 @@ fn now_ms() -> u64 {
 
 impl Worker {
     fn new(cfg: DeviceConfig, rx: Receiver<Cmd>, slot: Arc<(Mutex<Slot>, Condvar)>, status: Arc<Mutex<Status>>) -> Self {
-        Self { cfg, rx, slot, status, conn: None, suspended: false, held: false, sent_seq: 0, last_sent: Instant::now(), last_frame: None, stat_t: Instant::now(), stat_n: 0, stat_ms: 0.0 }
+        Self { cfg, rx, slot, status, conn: None, suspended: false, restore_idle: None, held: false, sent_seq: 0, last_sent: Instant::now(), last_frame: None, stat_t: Instant::now(), stat_n: 0, stat_ms: 0.0 }
     }
 
     fn log(&self, m: &str) {
@@ -309,7 +333,9 @@ impl Worker {
         self.log(&format!("open {} pid {:04x} sn {}", d.path, d.product_id, d.serial));
         let dev = HidDevice::open(&d.path).map_err(|e| format!("open {}: {e}", d.path))?;
         self.conn = Some(Conn { dev, pid: d.product_id, reader: p::FrameReader::default(), seq: 0 });
-        self.status.lock().unwrap().serial = d.serial.clone();
+        let mut st = self.status.lock().unwrap();
+        st.serial = d.serial.clone();
+        st.pid = d.product_id;
         Ok(())
     }
 
@@ -328,6 +354,7 @@ impl Worker {
                 st.serial = sn.to_string();
             }
             st.props = Some(props.clone());
+            st.idle_standby = reported_idle(&props);
         }
         let asleep = props["brightness"].as_i64() == Some(0) || props["bootFinish"].as_i64() == Some(0);
         if asleep {
@@ -344,10 +371,32 @@ impl Worker {
             let r = format!(r#"{{"degree":{rot}}}"#);
             let _ = self.command("rotate", Some(&r), 2, Duration::from_millis(300));
         }
+        if let Some(v) = idle_to_apply(self.cfg.idle_standby, self.restore_idle, reported_idle(&props)) {
+            self.set_idle(v);
+        }
+        self.restore_idle = None;
         self.set_state(State::Ready, "streaming");
         self.last_sent = Instant::now() - Duration::from_secs(10);
         self.sent_seq = 0;
         Ok(())
+    }
+
+    fn set_idle(&mut self, standby: bool) {
+        let b = format!(r#"{{"enable":{standby}}}"#);
+        match self.request("displayInSleep", Some(&b), Duration::from_millis(1500)) {
+            Ok(r) if r.code == 200 => self.status.lock().unwrap().idle_standby = Some(standby),
+            Ok(r) => self.log(&format!("displayInSleep: {}", r.code)),
+            Err(e) => self.log(&e),
+        }
+    }
+
+    /// Leaving with the screen turned off: put back the `displayInSleep` that `Suspend` cleared.
+    fn put_idle_back(&mut self) {
+        if self.suspended && self.conn.is_some() {
+            if let Some(v) = self.restore_idle.take() {
+                self.set_idle(self.cfg.idle_standby.unwrap_or(v));
+            }
+        }
     }
 
     fn disconnect(&mut self, why: &str) {
@@ -383,8 +432,12 @@ impl Worker {
     /// Returns false when the thread should exit.
     fn handle_cmd(&mut self, c: Cmd) -> bool {
         match c {
-            Cmd::Release => return false,
+            Cmd::Release => {
+                self.put_idle_back();
+                return false;
+            }
             Cmd::Shutdown => {
+                self.put_idle_back();
                 if self.conn.is_some() && !self.suspended {
                     let _ = self.request("realtimeDisplay", Some(r#"{"enable":false}"#), Duration::from_millis(800));
                 }
@@ -409,9 +462,24 @@ impl Worker {
                     }
                 }
             }
+            Cmd::IdleStandby(v) => {
+                self.cfg.idle_standby = Some(v);
+                let now = self.status.lock().unwrap().idle_standby;
+                if self.suspended {
+                    // applied when the screen comes back or ttlcd closes
+                    self.restore_idle = Some(v);
+                } else if self.conn.is_some() && now.is_some_and(|n| n != v) {
+                    self.set_idle(v);
+                }
+            }
             Cmd::Suspend => {
                 self.suspended = true;
                 if self.conn.is_some() {
+                    // with displayInSleep on, a suspended panel shows its standby video
+                    if self.status.lock().unwrap().idle_standby == Some(true) {
+                        self.restore_idle = Some(true);
+                        self.set_idle(false);
+                    }
                     let _ = self.request("power", Some(r#"{"event":"suspend"}"#), Duration::from_millis(1500));
                 }
                 self.set_state(State::Suspended, "screen off");
@@ -515,7 +583,24 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use super::{rotation_to_apply as r, MINECUBE_PID};
+    use super::{idle_to_apply, reported_idle, rotation_to_apply as r, MINECUBE_PID};
+
+    #[test]
+    fn idle_choice_is_sent_only_when_needed() {
+        // nothing chosen: the panel keeps its own
+        assert_eq!(idle_to_apply(None, None, Some(false)), None);
+        assert_eq!(idle_to_apply(Some(true), None, Some(false)), Some(true));
+        assert_eq!(idle_to_apply(Some(true), None, Some(true)), None);
+        // turned off and back on: the value from before comes back, unless another was chosen
+        assert_eq!(idle_to_apply(None, Some(true), Some(false)), Some(true));
+        assert_eq!(idle_to_apply(Some(false), Some(true), Some(false)), None);
+        // panels without the setting get nothing
+        assert_eq!(idle_to_apply(Some(true), None, None), None);
+        assert_eq!(reported_idle(&serde_json::json!({"displayInSleep": 0})), Some(false));
+        assert_eq!(reported_idle(&serde_json::json!({"displayInSleep": 1})), Some(true));
+        assert_eq!(reported_idle(&serde_json::json!({})), None);
+    }
+
 
     #[test]
     fn saved_rotation_goes_to_single_panels_only() {

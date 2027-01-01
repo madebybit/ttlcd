@@ -1,4 +1,4 @@
-//! Custom boot and standby videos for one MineCube face.
+//! Custom boot and standby videos for one MineCube face, and for the TH360 V3 Ultra.
 //!
 //! Boot: a "logo" transport is stored in /media/logo/<slot>/ and, once confirmed, the face
 //! plays logo_<n>.mp4 from there at power-on instead of its built-in video.
@@ -15,7 +15,7 @@
 //! program are taken as file blocks. The transported request is sent once only: the face closes
 //! its file handle while answering it, and a second one closes that handle again.
 
-use crate::device::{KNOWN_PIDS, VENDOR};
+use crate::device::{KNOWN_PIDS, MINECUBE_PID, TH360_PID, VENDOR};
 use crate::hid::{self, HidDevice};
 use crate::protocol as p;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -25,6 +25,19 @@ const MAX_BYTES: usize = 0xffff * p::RT_DATA;
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Label of the TH360 V3 Ultra, the only single-panel cooler these uploads may talk to. `sync`
+/// does not accept it: there is nothing to line up, and it was never tried there.
+pub const PANEL: &str = "panel";
+
+/// Does this HID device answer to `label`? Cube faces match by the USBn name in their product
+/// string; the single panel matches by product id only, so neither can be taken for the other.
+fn matches_label(product_id: u16, product: &str, label: &str) -> bool {
+    if label == PANEL {
+        return product_id == TH360_PID;
+    }
+    product_id == MINECUBE_PID && product.split_whitespace().any(|x| x == label)
 }
 
 /// Face label ("USB1".."USB4") for a side name or label given on the command line.
@@ -69,6 +82,14 @@ pub fn face_labels(arg: &str) -> Option<Vec<&'static str>> {
     face_label(arg).map(|l| vec![l])
 }
 
+/// Like `face_labels`, plus "panel" for the TH360: the targets of the videos and restart.
+pub fn video_labels(arg: &str) -> Option<Vec<&'static str>> {
+    if arg.eq_ignore_ascii_case(PANEL) {
+        return Some(vec![PANEL]);
+    }
+    face_labels(arg)
+}
+
 /// File name the face plays for a slot at its rotation.
 pub fn file_name_for_degree(slot: Slot, degree: u64) -> &'static str {
     let side = matches!(degree, 90 | 270);
@@ -110,8 +131,44 @@ fn md5_hex(data: &[u8]) -> Option<String> {
 }
 
 #[cfg(not(windows))]
-fn md5_hex(_: &[u8]) -> Option<String> {
-    None
+fn md5_hex(data: &[u8]) -> Option<String> {
+    Some(md5(data).iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// MD5 (RFC 1321): only the checksum the panel asks for, not used for security.
+#[cfg(any(test, not(windows)))]
+fn md5(data: &[u8]) -> [u8; 16] {
+    const S: [[u32; 4]; 4] = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
+    let mut h: [u32; 4] = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476];
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_le_bytes());
+    for chunk in msg.chunks_exact(64) {
+        let m: Vec<u32> = chunk.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        let [mut a, mut b, mut c, mut d] = h;
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
+                2 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | !d), (7 * i) % 16),
+            };
+            let k = (((i + 1) as f64).sin().abs() * 4294967296.0) as u32;
+            let x = a.wrapping_add(f).wrapping_add(k).wrapping_add(m[g]).rotate_left(S[i / 16][i % 4]);
+            (a, d, c, b) = (d, c, b, b.wrapping_add(x));
+        }
+        for (v, x) in h.iter_mut().zip([a, b, c, d]) {
+            *v = v.wrapping_add(x);
+        }
+    }
+    let mut out = [0u8; 16];
+    for (o, v) in out.chunks_exact_mut(4).zip(h) {
+        o.copy_from_slice(&v.to_le_bytes());
+    }
+    out
 }
 
 struct Session {
@@ -123,14 +180,14 @@ struct Session {
 
 impl Session {
     fn open(label: &str, debug: bool) -> Result<Self, String> {
-        let d = hid::enumerate(VENDOR)
-            .into_iter()
-            .filter(|d| KNOWN_PIDS.contains(&d.product_id))
-            .filter(|d| d.product.split_whitespace().any(|x| x == label))
-            .find(|d| d.usage_page == 0 || d.usage_page >= 0xff00)
-            .ok_or_else(|| format!("face {label} not found"))?;
+        Self::open_where(debug, |d| matches_label(d.product_id, &d.product, label)).and_then(|s| s.ok_or_else(|| format!("face {label} not found")))
+    }
+
+    /// Opens the first panel accepted by `want`; None when there is no such panel.
+    fn open_where(debug: bool, want: impl Fn(&hid::DeviceInfo) -> bool) -> Result<Option<Self>, String> {
+        let Some(d) = hid::enumerate(VENDOR).into_iter().filter(|d| want(d)).find(|d| d.usage_page == 0 || d.usage_page >= 0xff00) else { return Ok(None) };
         let dev = HidDevice::open(&d.path).map_err(|e| format!("open {}: {e}", d.path))?;
-        Ok(Self { dev, reader: p::FrameReader::default(), seq: 0, debug })
+        Ok(Some(Self { dev, reader: p::FrameReader::default(), seq: 0, debug }))
     }
 
     fn write(&mut self, reports: &[[u8; p::REPORT_SIZE + 1]]) -> Result<(), String> {
@@ -189,6 +246,28 @@ impl Session {
     }
 }
 
+/// Properties of the first connected panel. Sends `conn` only, so nothing on the panel changes.
+pub fn read_props(pid: Option<u16>, debug: bool) -> Result<serde_json::Value, String> {
+    let mut s = Session::open_where(debug, |d| pid.map_or(KNOWN_PIDS.contains(&d.product_id), |p| d.product_id == p))?.ok_or("Thermaltake LCD not found")?;
+    s.request_wait("conn", None, Duration::from_secs(2))?.json().ok_or_else(|| "conn: no properties in the answer".into())
+}
+
+/// Checks the single panel's `conn` answer before a transfer: it must report that it finished
+/// starting, a known rotation, and room for the file plus 2 MB (`space` is taken as KB).
+fn panel_ready(props: &serde_json::Value, bytes: usize) -> Result<(), String> {
+    if props["bootFinish"].as_u64() != Some(1) {
+        return Err("the panel has not finished starting; wait and try again".into());
+    }
+    if !matches!(props["degree"].as_u64(), Some(0 | 90 | 180 | 270)) {
+        return Err("the panel did not report its rotation".into());
+    }
+    let need = bytes as u64 / 1024 + 2048;
+    match props["space"].as_u64() {
+        Some(s) if s >= need => Ok(()),
+        s => Err(format!("not enough free space on the panel ({s:?} KB, need {need} KB)")),
+    }
+}
+
 /// Upload `data` as the boot or standby video of the face `label`. Prints progress through `say`.
 pub fn upload(label: &str, slot: Slot, data: &[u8], debug: bool, say: &dyn Fn(&str)) -> Result<(), String> {
     let problems = crate::mp4spec::check(data);
@@ -200,6 +279,9 @@ pub fn upload(label: &str, slot: Slot, data: &[u8], debug: bool, say: &dyn Fn(&s
     }
     let mut s = Session::open(label, debug)?;
     let props = s.request("conn", None)?.json().unwrap_or_default();
+    if label == PANEL {
+        panel_ready(&props, data.len())?;
+    }
     let degree = props["degree"].as_u64().unwrap_or(0);
     let name = file_name_for_degree(slot, degree);
     say(&format!("face {label}: rotation {degree}, file {name}, {} bytes", data.len()));
@@ -395,6 +477,39 @@ mod tests {
         assert_eq!(f(Slot::Boot, 270), "logo_1.mp4");
         assert_eq!(f(Slot::Standby, 0), "suspend_0.mp4");
         assert_eq!(f(Slot::Standby, 270), "suspend_1.mp4");
+    }
+
+    #[test]
+    fn md5_known_values() {
+        let hex = |d: &[u8]| super::md5(d).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
+        assert_eq!(hex(b"abc"), "900150983cd24fb0d6963f7d28e17f72");
+        assert_eq!(hex(&b"1234567890".repeat(8)), "57edf4a22be3c955ac49da2e2107b67a");
+    }
+
+    #[test]
+    fn panel_is_checked_before_upload() {
+        use super::panel_ready as ok;
+        let p = |b: u64, s: u64, d: u64| serde_json::json!({"bootFinish": b, "space": s, "degree": d});
+        assert!(ok(&p(1, 78700, 90), 40_000).is_ok());
+        assert!(ok(&p(0, 78700, 90), 40_000).is_err());
+        assert!(ok(&p(1, 1000, 90), 40_000).is_err());
+        assert!(ok(&p(1, 78700, 45), 40_000).is_err());
+        assert!(ok(&serde_json::json!({}), 1).is_err());
+    }
+
+    #[test]
+    fn panel_and_faces_never_mix() {
+        use super::{matches_label as m, PANEL};
+        assert!(m(0x2348, "anything", PANEL));
+        assert!(!m(0x22c5, "LCD USB1", PANEL));
+        assert!(m(0x22c5, "LCD USB1", "USB1"));
+        assert!(!m(0x2348, "LCD USB1", "USB1"));
+        assert!(!m(0x2350, "x", PANEL));
+        assert_eq!(super::video_labels("panel"), Some(vec![PANEL]));
+        assert_eq!(super::video_labels("all"), super::face_labels("all"));
+        // sync and "all" never select the panel
+        assert!(super::face_labels("panel").is_none() && !super::face_labels("all").unwrap().contains(&PANEL));
     }
 
     #[test]

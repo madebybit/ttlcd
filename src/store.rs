@@ -12,7 +12,14 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     pub active_theme: String,
     pub brightness: u8,
-    pub rotation: u16,
+    /// Panel rotation chosen in the editor. None (nothing chosen yet) keeps the one the panel has.
+    /// Left out of the file when None, so older versions can still read it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rotation: Option<u16>,
+    /// What the panel shows while nothing streams: standby video (true) or screen off (false).
+    /// None (nothing chosen yet) keeps the panel's own setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_standby: Option<bool>,
     pub jpeg_quality: u8,
     pub ffmpeg: String,
     /// LibreHardwareMonitor web server, e.g. "http://127.0.0.1:8085" (empty = off)
@@ -39,7 +46,8 @@ impl Default for Settings {
         Self {
             active_theme: String::new(),
             brightness: 100,
-            rotation: 0,
+            rotation: None,
+            idle_standby: None,
             jpeg_quality: 88,
             ffmpeg: String::new(),
             lhm_url: String::new(),
@@ -224,5 +232,19 @@ pub fn ensure_presets() {
     }
     for t in crate::presets::all(crate::i18n::is_pt()) {
         let _ = create_theme(&t);
+    }
+}
+
+#[cfg(test)]
+mod rotation_tests {
+    use super::Settings;
+
+    #[test]
+    fn rotation_is_kept_until_chosen() {
+        assert_eq!(Settings::default().rotation, None);
+        assert!(!serde_json::to_string(&Settings::default()).unwrap().contains("rotation"));
+        let old: Settings = serde_json::from_str(r#"{"rotation":90}"#).unwrap();
+        assert_eq!(old.rotation, Some(90));
+        assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().rotation, None);
     }
 }

@@ -34,7 +34,7 @@ pub fn face_name(label: &str) -> String {
         "USB2" => "Right".into(),
         "USB3" => "Top".into(),
         "USB4" => "Left".into(),
-        "" => "LCD".into(),
+        "" | crate::logo::PANEL => "LCD".into(),
         l => l.into(),
     }
 }

@@ -805,6 +805,10 @@ impl App {
                         self.face_videos.open = true;
                         ui.close_menu();
                     }
+                    if facevideo::is_th360(&self.faces) && ui.add_enabled(self.dev.status().state == State::Ready, egui::Button::new(t("🎞 Screen videos..."))).clicked() {
+                        self.face_videos.open = true;
+                        ui.close_menu();
+                    }
                 });
                 ui.menu_button(t("Help"), |ui| {
                     if ui.button(t("Shortcuts and tips")).clicked() { self.show_help = true; ui.close_menu(); }
@@ -840,14 +844,16 @@ impl App {
                     ui.separator();
                     // MineCube faces keep the rotation they report; only single panels offer it
                     if !self.multi() && self.faces[0].label.is_empty() {
-                        let mut rot = self.s.rotation;
+                        // nothing chosen yet: show the rotation the panel reports
+                        let now = self.s.rotation.or_else(|| self.dev.status().props.and_then(|p| p["degree"].as_u64()).map(|d| d as u16)).unwrap_or(0);
+                        let mut rot = now;
                         egui::ComboBox::from_id_salt("rot").width(64.0).selected_text(format!("{rot}°")).show_ui(ui, |ui| {
                             for d in [0u16, 90, 180, 270] {
                                 ui.selectable_value(&mut rot, d, format!("{d}°"));
                             }
                         });
-                        if rot != self.s.rotation {
-                            self.s.rotation = rot;
+                        if rot != now {
+                            self.s.rotation = Some(rot);
                             self.dev.send(Cmd::Rotate(rot));
                         }
                         ui.label(t("Rotation"));
@@ -1160,6 +1166,22 @@ impl App {
                 ui.label(t("Top bar"));
                 ui.checkbox(&mut self.s.hide_device_id, t("hide serial number and firmware version"));
                 ui.end_row();
+                if let Some(now) = self.faces.iter().find_map(|f| f.dev.status().idle_standby) {
+                    ui.label(t("When nothing is streaming"));
+                    let cur = self.s.idle_standby.unwrap_or(now);
+                    let mut v = cur;
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut v, true, t("show the standby video"));
+                        ui.radio_value(&mut v, false, t("turn the screen off"));
+                    });
+                    if v != cur {
+                        self.s.idle_standby = Some(v);
+                        for f in self.faces.iter() {
+                            f.dev.send(Cmd::IdleStandby(v));
+                        }
+                    }
+                    ui.end_row();
+                }
                 ui.label(t("When closing the window"));
                 let mut k = self.s.keep_running_on_close;
                 if ui.checkbox(&mut k, t("keep streaming in the background")).changed() {
@@ -1439,7 +1461,7 @@ impl eframe::App for App {
         self.help_window(ctx);
         self.cpu_help_window(ctx);
         self.usb_window(ctx);
-        if self.cube_present() {
+        if self.cube_present() || facevideo::is_th360(&self.faces) {
             self.face_videos.ui(ctx, &self.faces);
         }
         self.modals(ctx);
