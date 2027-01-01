@@ -95,6 +95,14 @@ impl Settings {
     pub fn theme_for(&self, label: &str) -> String {
         self.face_themes.get(label).cloned().unwrap_or_else(|| self.active_theme.clone())
     }
+    /// Records the theme each face shows now. A face without an entry follows `active_theme`,
+    /// so it would change along with the face being edited.
+    pub fn pin_faces<'a>(&mut self, labels: impl Iterator<Item = &'a str>) {
+        for l in labels.filter(|l| !l.is_empty()) {
+            let id = self.theme_for(l);
+            self.face_themes.insert(l.to_string(), id);
+        }
+    }
     pub fn locale(&self) -> chrono::Locale {
         chrono::Locale::try_from(self.locale_code()).unwrap_or(chrono::Locale::en_US)
     }
@@ -246,5 +254,22 @@ mod rotation_tests {
         let old: Settings = serde_json::from_str(r#"{"rotation":90}"#).unwrap();
         assert_eq!(old.rotation, Some(90));
         assert_eq!(serde_json::from_str::<Settings>("{}").unwrap().rotation, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Settings;
+
+    #[test]
+    fn pinned_faces_do_not_follow_the_active_theme() {
+        let mut s = Settings { active_theme: "clock".into(), ..Default::default() };
+        s.face_themes.insert("USB2".into(), "sensors".into());
+        s.pin_faces(["USB1", "USB2", "USB3", ""].into_iter());
+        s.active_theme = "clock-front".into();
+        assert_eq!(s.theme_for("USB1"), "clock");
+        assert_eq!(s.theme_for("USB2"), "sensors");
+        assert_eq!(s.theme_for("USB3"), "clock");
+        assert!(!s.face_themes.contains_key(""));
     }
 }

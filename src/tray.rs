@@ -57,7 +57,7 @@ pub fn remove() {
     imp::remove();
 }
 
-pub use imp::{hide_main_window, show_main_window};
+pub use imp::{hide_main_window, main_window_minimized, show_main_window};
 
 #[cfg(windows)]
 mod imp {
@@ -224,6 +224,10 @@ mod imp {
         (!f.hwnd.is_null()).then_some(f.hwnd)
     }
 
+    pub fn main_window_minimized() -> bool {
+        main_window().is_some_and(|h| unsafe { IsIconic(h) != 0 })
+    }
+
     /// Hide the editor window (off the taskbar). Returns true if it was found.
     pub fn hide_main_window() -> bool {
         match main_window() {
@@ -305,7 +309,10 @@ mod imp {
         }
     }
 
-    // On Linux the window is shown/hidden through egui viewport commands instead.
+    // On Linux the editor closes its window and opens another one instead.
+    pub fn main_window_minimized() -> bool {
+        false
+    }
     pub fn hide_main_window() -> bool {
         false
     }
@@ -320,6 +327,9 @@ mod imp {
         false
     }
     pub fn remove() {}
+    pub fn main_window_minimized() -> bool {
+        false
+    }
     pub fn hide_main_window() -> bool {
         false
     }

@@ -16,8 +16,9 @@ name = "ttlcd-cli"
 path = "src/main_cli.rs"
 
 [dependencies]
-# GUI (immediate mode, OpenGL via glow: small and fast)
-eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+# GUI (GPU-accelerated, retained: only what changed is laid out and drawn again)
+gpui = { version = "0.3.0", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
 
 # rendering
@@ -38,8 +39,7 @@ dirs = "5"
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-# load libwayland at runtime (no build-time dev packages) + client-side decorations without C deps
-winit = { version = "0.30", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen", "wayland-csd-adwaita-notitle"] }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "wayland", "x11"] }
 # tray icon over D-Bus (StatusNotifierItem), pure Rust
 ksni = { version = "0.3", default-features = false, features = ["blocking", "async-io"] }
 

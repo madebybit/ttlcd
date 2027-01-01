@@ -1,5 +1,5 @@
-//! "Face videos" window: set each MineCube face's boot and standby video, and restart faces.
-//! On a TH360 V3 Ultra the same window is "Screen videos", with one row.
+//! "Face videos" dialog: set each MineCube face's boot and standby video, and restart faces.
+//! On a TH360 V3 Ultra the same dialog is "Screen videos", with one row.
 //!
 //! Videos come from a file or from the 720x720 videos TT's own app installs. TT's four-part
 //! sets (one video per face, named ..._Left/_Mid/_Right/_Top or left/center/right/top) can be
@@ -12,7 +12,9 @@ use crate::device::{Cmd, DeviceHandle, TH360_PID};
 use crate::faces::{face_name, face_title, Face};
 use crate::i18n::{t, t_dyn, tf};
 use crate::logo::{self, Slot};
-use eframe::egui::{self, Color32, RichText};
+use super::editor::Editor;
+use super::look::{self, btn, icon, pal, Tone};
+use gpui::{div, prelude::*, px, AnyElement, ClickEvent, Context, FontWeight};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -20,7 +22,6 @@ use std::time::Duration;
 
 #[derive(Default)]
 pub struct FaceVideos {
-    pub open: bool,
     busy: Arc<AtomicBool>,
     log: Arc<Mutex<Vec<String>>>,
     library: Option<Library>,
@@ -132,135 +133,18 @@ impl FaceVideos {
         self.paused.lock().unwrap().iter().map(|(l, _)| l.clone()).collect()
     }
 
-    /// Show the window when open. `faces` are the running faces; only labelled ones are listed.
-    pub fn ui(&mut self, ctx: &egui::Context, faces: &[Face]) {
-        if !self.open {
-            return;
-        }
-        let library = self.library.get_or_insert_with(load_library);
-        let panel = is_th360(faces);
-        let targets: Vec<(String, DeviceHandle)> = if panel {
-            vec![(logo::PANEL.to_string(), faces[0].dev.clone())]
-        } else {
-            faces.iter().filter(|f| !f.label.is_empty()).map(|f| (f.label.clone(), f.dev.clone())).collect()
-        };
-        let mut open = self.open;
-        let paused = !self.paused.lock().unwrap().is_empty();
-        let working = self.busy.load(Ordering::Relaxed);
-        let busy = working || paused;
-        let mut start: Option<(Action, Vec<Task>)> = None;
-        let mut resume = false;
-        egui::Window::new(if panel { t("Screen videos") } else { t("Face videos") }).open(&mut open).resizable(false).default_width(640.0).show(ctx, |ui| {
-            ui.label(if panel { t("The boot video plays once when the screen turns on. The standby video comes after it, until the screen turns off or something streams to it. Sending one replaces the current one and restarts the screen.") } else { t("Boot plays once at power-on. Standby plays whenever nothing is streaming to the face: after the boot video, when this app or another one stops, and while the computer sleeps.") });
-            ui.label(RichText::new(t("Accepted: MP4, H.264 Main or High, 720x720 or 1920x1920, 30 fps or lower, AAC or no audio.")).weak());
-            if library.files.is_empty() {
-                ui.label(RichText::new(t("TT's own videos were not found, so only files can be chosen.")).weak());
-            }
-            ui.add_space(6.0);
-            let all = targets.len() > 1;
-            egui::Grid::new("face_videos").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
-                let mut rows: Vec<(String, Vec<(String, DeviceHandle)>)> =
-                    targets.iter().map(|(l, d)| (face_title(l), vec![(l.clone(), d.clone())])).collect();
-                if all {
-                    rows.push((t("All faces").to_string(), targets.clone()));
-                }
-                for (row, (name, set)) in rows.into_iter().enumerate() {
-                    let is_all = all && row == targets.len();
-                    ui.label(RichText::new(name).strong());
-                    for (slot, title) in [(Slot::Boot, t("Boot video")), (Slot::Standby, t("Standby video"))] {
-                        ui.add_enabled_ui(!working, |ui| {
-                            ui.menu_button(title, |ui| {
-                                let same = |file: PathBuf| -> Vec<Task> {
-                                    set.iter().map(|(l, d)| Task { label: l.clone(), dev: d.clone(), file: Some(file.clone()) }).collect()
-                                };
-                                if ui.button(t("From a file...")).clicked() {
-                                    ui.close_menu();
-                                    if let Some(p) = rfd::FileDialog::new().add_filter(t("MP4 video"), &["mp4"]).pick_file() {
-                                        start = Some((Action::Upload(slot), same(p)));
-                                    }
-                                }
-                                if is_all && !library.sets.is_empty() {
-                                    ui.menu_button(t("TT four-face sets"), |ui| {
-                                        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                                            for (set_name, parts) in &library.sets {
-                                                if ui.button(set_name).clicked() {
-                                                    ui.close_menu();
-                                                    let tasks = set
-                                                        .iter()
-                                                        .filter_map(|(l, d)| {
-                                                            let i = ["USB1", "USB2", "USB3", "USB4"].iter().position(|x| x == l)?;
-                                                            Some(Task { label: l.clone(), dev: d.clone(), file: Some(parts[i].clone()) })
-                                                        })
-                                                        .collect();
-                                                    start = Some((Action::Upload(slot), tasks));
-                                                }
-                                            }
-                                        });
-                                    });
-                                }
-                                if !library.files.is_empty() {
-                                    ui.menu_button(t("TT videos"), |ui| {
-                                        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                                            for f in &library.files {
-                                                if ui.button(file_label(f)).clicked() {
-                                                    ui.close_menu();
-                                                    start = Some((Action::Upload(slot), same(f.clone())));
-                                                }
-                                            }
-                                        });
-                                    });
-                                }
-                            });
-                        });
-                    }
-                    ui.add_enabled_ui(!busy, |ui| {
-                        ui.horizontal(|ui| {
-                            let tasks = || set.iter().map(|(l, d)| Task { label: l.clone(), dev: d.clone(), file: None }).collect::<Vec<_>>();
-                            if ui.button(t("Restart")).clicked() {
-                                start = Some((Action::Restart, tasks()));
-                            }
-                            if is_all && ui.button(t("Sync standby")).on_hover_text(t("Restart the standby video on every face at the same moment and keep the faces paused so it stays on screen.")).clicked() {
-                                start = Some((Action::Sync, tasks()));
-                            }
-                        });
-                    });
-                    ui.end_row();
-                }
-            });
-            ui.add_space(6.0);
-            if paused && !working {
-                ui.horizontal(|ui| {
-                    ui.label(t("The faces are paused and show their standby video."));
-                    if ui.button(t("Resume streaming")).clicked() {
-                        resume = true;
-                    }
-                });
-            } else if busy {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(if panel { t("Working; the LCD is paused meanwhile.") } else { t("Working; a face is paused while its file goes to it.") });
-                });
-            }
-            let lines = self.log.lock().unwrap().clone();
-            egui::ScrollArea::vertical().max_height(180.0).stick_to_bottom(true).show(ui, |ui| {
-                for l in lines {
-                    let color = if l.contains("failed") || l.contains("refused") || l.starts_with("recusado") { Color32::from_rgb(230, 110, 90) } else { Color32::GRAY };
-                    ui.label(RichText::new(log_text(&l)).color(color).monospace());
-                }
-            });
-        });
-        self.open = open;
-        if resume {
-            for (_, dev) in self.paused.lock().unwrap().drain(..) {
-                dev.send(Cmd::Unhold);
-            }
-        }
-        if let Some((action, tasks)) = start {
-            self.run(ctx, action, tasks);
+    /// Changes when something the dialog or the cube shows changes.
+    pub fn signature(&self) -> String {
+        format!("{}{:?}{:?}", self.busy.load(Ordering::Relaxed), self.paused_labels(), self.log.lock().unwrap().last())
+    }
+
+    fn resume(&mut self) {
+        for (_, dev) in self.paused.lock().unwrap().drain(..) {
+            dev.send(Cmd::Unhold);
         }
     }
 
-    fn run(&mut self, ctx: &egui::Context, action: Action, tasks: Vec<Task>) {
+    fn run(&mut self, action: Action, tasks: Vec<Task>) {
         let log = self.log.clone();
         // a face's "back online" line replaces its "restarting" line
         let say = move |m: &str| {
@@ -303,7 +187,6 @@ impl FaceVideos {
         }
         self.busy.store(true, Ordering::Relaxed);
         let busy = self.busy.clone();
-        let ctx = ctx.clone();
         let paused = self.paused.clone();
         std::thread::spawn(move || {
             if let Action::Restart | Action::Sync = action {
@@ -330,7 +213,6 @@ impl FaceVideos {
                     }
                 }
                 busy.store(false, Ordering::Relaxed);
-                ctx.request_repaint();
                 return;
             }
             let was_paused: Vec<String> = paused.lock().unwrap().iter().map(|(l, _)| l.clone()).collect();
@@ -363,7 +245,6 @@ impl FaceVideos {
                     _ if keep_paused(task) => {}
                     _ => task.dev.send(Cmd::Unhold),
                 }
-                ctx.request_repaint();
             }
             let report = |label: &str, m: &str| say(&format!("{}: {m}", face_name(label)));
             if !shown.is_empty() {
@@ -387,8 +268,129 @@ impl FaceVideos {
                 }
             }
             busy.store(false, Ordering::Relaxed);
-            ctx.request_repaint();
         });
+    }
+}
+
+/// What a menu entry sends: one file to every face of the row, or each face's own part.
+#[derive(Clone)]
+enum Pick {
+    Ask,
+    Same(PathBuf),
+    Parts([PathBuf; 4]),
+}
+
+impl Editor {
+    fn start_videos(&mut self, action: Action, faces: &[(String, DeviceHandle)], pick: Option<&Pick>) {
+        let file = |label: &str| match pick {
+            Some(Pick::Same(p)) => Some(p.clone()),
+            Some(Pick::Parts(p)) => ["USB1", "USB2", "USB3", "USB4"].iter().position(|x| *x == label).map(|i| p[i].clone()),
+            _ => None,
+        };
+        let tasks = faces.iter().map(|(l, d)| Task { label: l.clone(), dev: d.clone(), file: file(l) }).filter(|t| pick.is_none() || t.file.is_some()).collect();
+        self.face_videos.run(action, tasks);
+    }
+
+    /// Button with the list of videos that can go to the faces of one row.
+    fn video_menu(&mut self, id: &str, title: &'static str, slot: Slot, faces: Vec<(String, DeviceHandle)>, sets: bool, cx: &mut Context<Self>) -> AnyElement {
+        let working = self.face_videos.busy.load(Ordering::Relaxed);
+        let key = id.to_string();
+        let button = btn(gpui::SharedString::from(key.clone()), Some(icon::FILM), title, Tone::Plain).when(working, |d| d.opacity(0.4)).when(!working, |d| d.on_click(cx.listener(move |e, ev: &ClickEvent, _, cx| e.toggle_popup(&key, ev.position(), cx))));
+        let pop = self.is_open(id).then(|| {
+            let lib = self.face_videos.library.get_or_insert_with(load_library);
+            let mut entries: Vec<(&'static str, String, Pick)> = vec![("", t("From a file...").into(), Pick::Ask)];
+            if sets {
+                entries.extend(lib.sets.iter().map(|(n, p)| (t("TT four-face sets"), n.clone(), Pick::Parts(p.clone()))));
+            }
+            entries.extend(lib.files.iter().map(|f| (t("TT videos"), file_label(f), Pick::Same(f.clone()))));
+            let mut rows = vec![];
+            let mut group = "";
+            for (i, (g, name, pick)) in entries.into_iter().enumerate() {
+                if g != group {
+                    group = g;
+                    rows.push(look::note(g).px(px(10.)).pt(px(8.)).pb(px(3.)).into_any_element());
+                }
+                let faces = faces.clone();
+                let r = look::menu_row(("video", i), None, name, "", true).flex_none().on_click(cx.listener(move |e, _, _, cx| {
+                    e.close_popup(cx);
+                    if !matches!(pick, Pick::Ask) {
+                        return e.start_videos(Action::Upload(slot), &faces, Some(&pick));
+                    }
+                    let faces = faces.clone();
+                    e.pick_file(|| rfd::FileDialog::new().add_filter(t("MP4 video"), &["mp4"]).pick_file(), cx, move |e, p, _| e.start_videos(Action::Upload(slot), &faces, Some(&Pick::Same(p))));
+                }));
+                rows.push(r.into_any_element());
+            }
+            let list = div().id("videos").flex().flex_col().max_h(px(330.)).overflow_y_scroll().children(rows).into_any_element();
+            self.popover(260., None, vec![list], cx)
+        });
+        div().relative().flex_none().child(button).children(pop).into_any_element()
+    }
+
+    pub fn videos_dialog(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let panel = is_th360(&self.faces);
+        let targets: Vec<(String, DeviceHandle)> =
+            if panel { vec![(logo::PANEL.to_string(), self.faces[0].dev.clone())] } else { self.faces.iter().filter(|f| !f.label.is_empty()).map(|f| (f.label.clone(), f.dev.clone())).collect() };
+        let paused = !self.face_videos.paused.lock().unwrap().is_empty();
+        let working = self.face_videos.busy.load(Ordering::Relaxed);
+        let busy = working || paused;
+        let mut b = vec![
+            look::note(if panel { t("The boot video plays once when the screen turns on. The standby video comes after it, until the screen turns off or something streams to it. Sending one replaces the current one and restarts the screen.") } else { t("Boot plays once at power-on. Standby plays whenever nothing is streaming to the face: after the boot video, when this app or another one stops, and while the computer sleeps.") }).into_any_element(),
+            look::note(t("Accepted: MP4, H.264 Main or High, 720x720 or 1920x1920, 30 fps or lower, AAC or no audio.")).into_any_element(),
+        ];
+        if self.face_videos.library.get_or_insert_with(load_library).files.is_empty() {
+            b.push(look::note(t("TT's own videos were not found, so only files can be chosen.")).into_any_element());
+        }
+        let all = targets.len() > 1;
+        let mut rows: Vec<(String, Vec<(String, DeviceHandle)>)> = targets.iter().map(|x| (face_title(&x.0), vec![x.clone()])).collect();
+        if all {
+            rows.push((t("All faces").to_string(), targets.clone()));
+        }
+        for (i, (name, faces)) in rows.into_iter().enumerate() {
+            let is_all = all && i == targets.len();
+            let boot = self.video_menu(&format!("boot{i}"), t("Boot video"), Slot::Boot, faces.clone(), is_all, cx);
+            let standby = self.video_menu(&format!("standby{i}"), t("Standby video"), Slot::Standby, faces.clone(), is_all, cx);
+            let act = |id: &'static str, label: &'static str, action: Action, faces: Vec<(String, DeviceHandle)>| {
+                btn((id, i), None, label, Tone::Plain).when(busy, |d| d.opacity(0.4)).when(!busy, |d| {
+                    d.on_click(cx.listener(move |e, _, _, cx| {
+                        e.start_videos(action, &faces, None);
+                        cx.notify();
+                    }))
+                })
+            };
+            let restart = act("restart", t("Restart"), Action::Restart, faces.clone());
+            let sync = is_all.then(|| act("sync", t("Sync standby"), Action::Sync, faces).tooltip(look::tip(t("Restart the standby video on every face at the same moment and keep the faces paused so it stays on screen."))));
+            b.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().truncate().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(name))
+                    .child(boot)
+                    .child(standby)
+                    .child(restart)
+                    .children(sync)
+                    .into_any_element(),
+            );
+        }
+        if paused && !working {
+            let resume = btn("resume", None, t("Resume streaming"), Tone::Main).on_click(cx.listener(|e, _, _, cx| {
+                e.face_videos.resume();
+                cx.notify();
+            }));
+            b.push(div().flex().items_center().justify_between().gap(px(10.)).child(look::note(t("The faces are paused and show their standby video."))).child(resume).into_any_element());
+        } else if working {
+            b.push(look::note(if panel { t("Working; the LCD is paused meanwhile.") } else { t("Working; a face is paused while its file goes to it.") }).text_color(pal::accent()).into_any_element());
+        }
+        let lines = self.face_videos.log.lock().unwrap().clone();
+        if !lines.is_empty() {
+            let rows = lines.iter().rev().take(10).rev().map(|l| {
+                let bad = l.contains("failed") || l.contains("refused") || l.starts_with("recusado");
+                div().text_color(if bad { pal::bad() } else { pal::dim() }).child(log_text(l))
+            });
+            b.push(div().flex().flex_col().gap(px(3.)).p(px(12.)).rounded(px(11.)).bg(pal::bg()).text_size(px(12.)).children(rows).into_any_element());
+        }
+        self.titled(if panel { t("Screen videos") } else { t("Face videos") }, 700., b, cx)
     }
 }
 

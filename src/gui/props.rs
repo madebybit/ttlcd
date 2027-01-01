@@ -1,23 +1,29 @@
-use super::ui_util::*;
-use crate::i18n::{t, tf};
-use crate::sensors::Snapshot;
-use crate::theme::*;
-use eframe::egui::{self, RichText, Ui};
-use std::path::Path;
+//! Right panel: properties of the selected items, of the theme, and the sensor list.
 
-pub const ADDABLE: &[(&str, &str)] = &[
-    ("text", "🔤 Text"),
-    ("sensor", "📊 Sensor"),
-    ("clock", "🕒 Clock"),
-    ("gauge", "◔ Gauge"),
-    ("bar", "📏 Bar"),
-    ("graph", "📈 Graph"),
-    ("image", "🖼 Image"),
-    ("media", "🎞 GIF/Video"),
-    ("rect", "⬛ Rectangle"),
-    ("ellipse", "⭕ Circle"),
-    ("line", "➖ Line"),
+use super::controls::{row, set, small, Item, Num, Set};
+use super::editor::Editor;
+use super::look::{self, btn, ic, icon, pal, Tone};
+use crate::i18n::{sensor_text, t, t_dyn, tf};
+use crate::theme::{Background, *};
+use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, SharedString, Window};
+
+/// What can be added: kind, name and icon.
+pub const ADDABLE: &[(&str, &str, &str)] = &[
+    ("text", "Text", icon::TEXT),
+    ("sensor", "Sensor", icon::SENSOR),
+    ("clock", "Clock", icon::CLOCK),
+    ("gauge", "Gauge", icon::GAUGE),
+    ("bar", "Bar", icon::BAR),
+    ("graph", "Graph", icon::GRAPH),
+    ("image", "Image", icon::IMAGE),
+    ("media", "GIF/Video", icon::FILM),
+    ("rect", "Rectangle", icon::RECT),
+    ("ellipse", "Circle", icon::ELLIPSE),
+    ("line", "Line", icon::LINE),
 ];
+
+pub const MEDIA_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif", "mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv"];
+pub const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
 
 pub fn new_widget(kind: &str, cx: f32, cy: f32) -> Widget {
     let accent = Color::rgba(41, 211, 255, 255);
@@ -51,49 +57,6 @@ pub fn new_widget(kind: &str, cx: f32, cy: f32) -> Widget {
     Widget { x: (cx - w / 2.0).round(), y: (cy - h / 2.0).round(), w, h, kind: k, ..Default::default() }
 }
 
-pub struct Ctx<'a> {
-    pub theme_dir: &'a Path,
-    pub snap: &'a Snapshot,
-    pub fonts: &'a [FontEntry],
-    pub filter: &'a mut String,
-    pub font_filter: &'a mut String,
-    pub error: Option<&'a String>,
-    pub toast: &'a mut Option<String>,
-    pub canvas_w: f32,
-    pub canvas_h: f32,
-}
-
-const MEDIA_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif", "mp4", "mkv", "webm", "mov", "avi", "m4v", "wmv"];
-const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif"];
-
-/// "Upload": pick a file and copy it into the theme folder; returns the stored relative name.
-pub fn pick_media(theme_dir: &Path, only_images: bool, toast: &mut Option<String>) -> Option<String> {
-    let p = rfd::FileDialog::new().add_filter(t("Media"), if only_images { IMAGE_EXT } else { MEDIA_EXT }).pick_file()?;
-    match crate::store::import_media(theme_dir, &p) {
-        Ok(n) => Some(n),
-        Err(e) => {
-            *toast = Some(tf("Failed to import: {}", &[&e]));
-            None
-        }
-    }
-}
-
-fn fit_ui(ui: &mut Ui, f: &mut Fit) -> bool {
-    let mut c = false;
-    for (v, n) in [(Fit::Cover, "Cover"), (Fit::Contain, "Contain"), (Fit::Stretch, "Stretch")] {
-        c |= ui.selectable_value(f, v, t(n)).changed();
-    }
-    c
-}
-
-fn range_ui(ui: &mut Ui, r: &mut Range) -> bool {
-    row(ui, t("Range"), |ui| {
-        let a = ui.add(egui::DragValue::new(&mut r.min).speed(0.5).prefix(t("min "))).changed();
-        let b = ui.add(egui::DragValue::new(&mut r.max).speed(0.5).prefix(t("max "))).changed();
-        a | b
-    })
-}
-
 /// (format, example in English, example in Portuguese)
 const CLOCK_PRESETS: &[(&str, &str, &str)] = &[
     ("%H:%M", "14:05", "14:05"),
@@ -109,226 +72,547 @@ const CLOCK_PRESETS: &[(&str, &str, &str)] = &[
     ("%S", "seconds", "segundos"),
 ];
 
-/// Properties of one widget. Returns true if anything changed.
-pub fn widget_props(ui: &mut Ui, w: &mut Widget, cx: &mut Ctx) -> bool {
-    let mut ch = false;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(t(w.kind.type_name())).strong());
-        ch |= ui.add(egui::TextEdit::singleline(&mut w.name).desired_width(170.0)).changed();
-    });
-    if let Some(e) = cx.error {
-        ui.colored_label(egui::Color32::from_rgb(255, 120, 100), format!("⚠ {}", crate::i18n::t_dyn(e)));
-    }
-    egui::CollapsingHeader::new(t("Position and size")).id_salt("pos").default_open(true).show(ui, |ui| {
-        ch |= row(ui, "X / Y", |ui| drag(ui, &mut w.x, 1.0, -2000.0..=4000.0) | drag(ui, &mut w.y, 1.0, -2000.0..=4000.0));
-        ch |= row(ui, t("Size"), |ui| drag(ui, &mut w.w, 1.0, 1.0..=4000.0) | drag(ui, &mut w.h, 1.0, 1.0..=4000.0));
-        ch |= row(ui, t("Rotation"), |ui| ui.add(egui::Slider::new(&mut w.rotation, -180.0..=180.0).suffix("°")).changed());
-        ch |= row(ui, t("Opacity"), |ui| ui.add(egui::Slider::new(&mut w.opacity, 0.0..=1.0)).changed());
-        ch |= row(ui, t("Align"), |ui| {
-            let mut c = false;
-            let (cw, chh) = (cx.canvas_w, cx.canvas_h);
-            if ui.small_button("⬅").on_hover_text(t("Left")).clicked() { w.x = 0.0; c = true; }
-            if ui.small_button("⬌").on_hover_text(t("Horizontal center")).clicked() { w.x = ((cw - w.w) / 2.0).round(); c = true; }
-            if ui.small_button("➡").on_hover_text(t("Right")).clicked() { w.x = cw - w.w; c = true; }
-            if ui.small_button("⬆").on_hover_text(t("Top")).clicked() { w.y = 0.0; c = true; }
-            if ui.small_button("⬍").on_hover_text(t("Vertical center")).clicked() { w.y = ((chh - w.h) / 2.0).round(); c = true; }
-            if ui.small_button("⬇").on_hover_text(t("Bottom")).clicked() { w.y = chh - w.h; c = true; }
-            if ui.small_button("⛶").on_hover_text(t("Full screen")).clicked() { w.x = 0.0; w.y = 0.0; w.w = cw; w.h = chh; c = true; }
-            c
-        });
-    });
-    let id = w.id;
-    egui::CollapsingHeader::new(t("Content")).id_salt("content").default_open(true).show(ui, |ui| match &mut w.kind {
-        WidgetKind::Text { text, style } => {
-            ch |= ui.add(egui::TextEdit::multiline(text).desired_rows(2).desired_width(f32::INFINITY)).changed();
-            ui.horizontal(|ui| {
-                let mut s = String::new();
-                if sensor_picker(ui, ("ins", id), &mut s, cx.snap, cx.filter) && !s.is_empty() {
-                    text.push_str(&format!("{{{s}:u}}"));
-                    ch = true;
-                }
-                ui.label(RichText::new(t("insert sensor")).weak().small());
-            });
-            ui.label(RichText::new(t("{cpu.temp} value · {cpu.temp:1u} 1 decimal + unit · {time:%H:%M}")).weak().small());
-            ch |= style_editor(ui, id, style, cx.fonts, cx.font_filter);
+/// Setter for something of widget `id`.
+fn put<T: 'static>(id: u64, f: impl Fn(&mut Widget, T) + 'static) -> Set<T> {
+    set(move |e: &mut Editor, v, cx| e.edit_widget(id, cx, |w| f(w, v)))
+}
+/// Setter for the text style of widget `id`.
+fn style<T: 'static>(id: u64, f: impl Fn(&mut TextStyle, T) + 'static) -> Set<T> {
+    put(id, move |w, v| {
+        if let Some(s) = w.kind.style_mut() {
+            f(s, v)
         }
-        WidgetKind::Sensor { sensor, decimals, show_unit, prefix, suffix, style } => {
-            ch |= row(ui, t("Sensor"), |ui| sensor_picker(ui, ("s", id), sensor, cx.snap, cx.filter));
-            ch |= row(ui, t("Decimals"), |ui| {
-                let a = ui.add(egui::DragValue::new(decimals).range(0..=3)).changed();
-                let b = ui.checkbox(show_unit, t("unit")).changed();
-                a | b
-            });
-            ch |= row(ui, t("Prefix"), |ui| {
-                let a = ui.add(egui::TextEdit::singleline(prefix).desired_width(70.0)).changed();
-                ui.label(t("suffix"));
-                let b = ui.add(egui::TextEdit::singleline(suffix).desired_width(70.0)).changed();
-                a | b
-            });
-            ch |= style_editor(ui, id, style, cx.fonts, cx.font_filter);
-        }
-        WidgetKind::Clock { format, style } => {
-            ch |= row(ui, t("Format"), |ui| {
-                let a = ui.add(egui::TextEdit::singleline(format).desired_width(120.0)).changed();
-                let mut b = false;
-                egui::ComboBox::from_id_salt(("cp", id)).selected_text(t("presets")).show_ui(ui, |ui| {
-                    for (f, en, pt) in CLOCK_PRESETS {
-                        let ex = if crate::i18n::is_pt() { pt } else { en };
-                        if ui.selectable_label(format == f, format!("{ex}   ({f})")).clicked() {
-                            *format = f.to_string();
-                            b = true;
-                        }
-                    }
-                });
-                a | b
-            });
-            ui.label(RichText::new(t("%H hour · %M min · %S sec · %d day · %m month · %Y year · %a/%A weekday · %b/%B month name")).weak().small());
-            ch |= style_editor(ui, id, style, cx.fonts, cx.font_filter);
-        }
-        WidgetKind::Gauge { sensor, range, start_angle, sweep, thickness, color, color_end, track, round_caps, show_value, decimals, show_unit, style } => {
-            ch |= row(ui, t("Sensor"), |ui| sensor_picker(ui, ("g", id), sensor, cx.snap, cx.filter));
-            ch |= range_ui(ui, range);
-            ch |= row(ui, t("Arc"), |ui| {
-                let a = ui.add(egui::DragValue::new(start_angle).speed(1.0).range(-360.0..=360.0).prefix(t("start ")).suffix("°")).changed();
-                let b = ui.add(egui::DragValue::new(sweep).speed(1.0).range(-360.0..=360.0).prefix(t("sweep ")).suffix("°")).changed();
-                a | b
-            });
-            ch |= row(ui, t("Thickness"), |ui| drag(ui, thickness, 0.5, 1.0..=300.0) | ui.checkbox(round_caps, t("round caps")).changed());
-            ch |= row(ui, t("Colors"), |ui| {
-                let a = color_edit(ui, color);
-                ui.label(t("track"));
-                a | color_edit(ui, track)
-            });
-            ch |= opt_color(ui, t("Color at maximum (gradient)"), color_end, Color::rgba(255, 70, 70, 255));
-            ch |= row(ui, t("Value"), |ui| {
-                let a = ui.checkbox(show_value, t("show")).changed();
-                let b = ui.add(egui::DragValue::new(decimals).range(0..=3).suffix(t(" decimals"))).changed();
-                let c = ui.checkbox(show_unit, t("unit")).changed();
-                a | b | c
-            });
-            if *show_value {
-                ch |= style_editor(ui, id, style, cx.fonts, cx.font_filter);
-            }
-        }
-        WidgetKind::Bar { sensor, range, vertical, color, color_end, track, radius } => {
-            ch |= row(ui, t("Sensor"), |ui| sensor_picker(ui, ("b", id), sensor, cx.snap, cx.filter));
-            ch |= range_ui(ui, range);
-            ch |= row(ui, t("Shape"), |ui| {
-                let a = ui.checkbox(vertical, t("vertical")).changed();
-                ui.label(t("radius"));
-                a | drag(ui, radius, 0.5, 0.0..=500.0)
-            });
-            ch |= row(ui, t("Colors"), |ui| {
-                let a = color_edit(ui, color);
-                ui.label(t("track"));
-                a | color_edit(ui, track)
-            });
-            ch |= opt_color(ui, t("Color at maximum (gradient)"), color_end, Color::rgba(255, 70, 70, 255));
-        }
-        WidgetKind::Graph { sensor, range, seconds, color, fill, line_width, background } => {
-            ch |= row(ui, t("Sensor"), |ui| sensor_picker(ui, ("gr", id), sensor, cx.snap, cx.filter));
-            let mut auto = range.is_none();
-            ch |= row(ui, t("Scale"), |ui| {
-                let c = ui.checkbox(&mut auto, t("automatic")).changed();
-                if c {
-                    *range = if auto { None } else { Some(Range::default()) };
-                }
-                c
-            });
-            if let Some(r) = range {
-                ch |= range_ui(ui, r);
-            }
-            ch |= row(ui, t("Window"), |ui| ui.add(egui::DragValue::new(seconds).range(10..=600).suffix(" s")).changed());
-            ch |= row(ui, t("Line"), |ui| color_edit(ui, color) | drag(ui, line_width, 0.1, 0.5..=30.0));
-            ch |= row(ui, t("Fill"), |ui| {
-                let a = color_edit(ui, fill);
-                ui.label(t("background"));
-                a | color_edit(ui, background)
-            });
-        }
-        WidgetKind::Image { path, fit, radius } | WidgetKind::Media { path, fit, radius } => {
-            ui.horizontal(|ui| {
-                ui.label(if path.is_empty() { t("no file").to_string() } else { path.clone() });
-                if ui.button(t("📂 Choose…")).clicked() {
-                    if let Some(n) = pick_media(cx.theme_dir, false, cx.toast) {
-                        *path = n;
-                        ch = true;
-                    }
-                }
-            });
-            ch |= row(ui, t("Fit"), |ui| fit_ui(ui, fit));
-            ch |= row(ui, t("Corners"), |ui| drag(ui, radius, 0.5, 0.0..=1000.0));
-            ui.label(RichText::new(t("GIFs and videos (mp4, mkv, webm…) animate; video uses ffmpeg.")).weak().small());
-        }
-        WidgetKind::Shape { shape, fill, stroke, stroke_width, radius } => {
-            ch |= row(ui, t("Shape"), |ui| {
-                let mut c = false;
-                for (v, n) in [(ShapeKind::Rect, "Rectangle"), (ShapeKind::Ellipse, "Ellipse"), (ShapeKind::Line, "Line")] {
-                    c |= ui.selectable_value(shape, v, t(n)).changed();
-                }
-                c
-            });
-            ch |= opt_color(ui, t("Fill color"), fill, Color::rgba(255, 255, 255, 60));
-            ch |= opt_color(ui, t("Border"), stroke, Color::WHITE);
-            ch |= row(ui, t("Thickness"), |ui| drag(ui, stroke_width, 0.2, 0.0..=200.0));
-            if *shape == ShapeKind::Rect {
-                ch |= row(ui, t("Corners"), |ui| drag(ui, radius, 0.5, 0.0..=1000.0));
-            }
-        }
-    });
-    ch
+    })
+}
+/// Setter for one field of a widget kind, with an optional conversion.
+macro_rules! k {
+    ($id:expr, $($kind:ident)|+ . $f:ident) => {
+        put($id, |w, v| if let $(WidgetKind::$kind { $f, .. })|+ = &mut w.kind { *$f = v })
+    };
+    ($id:expr, $($kind:ident)|+ . $f:ident, $conv:expr) => {
+        put($id, |w, v| if let $(WidgetKind::$kind { $f, .. })|+ = &mut w.kind { *$f = ($conv)(v) })
+    };
 }
 
-/// Theme-level properties (background, fps).
-pub fn theme_props(ui: &mut Ui, th: &mut Theme, cx: &mut Ctx) -> bool {
-    let mut ch = false;
-    ui.label(RichText::new(t("Theme")).strong());
-    ch |= row(ui, t("Name"), |ui| ui.add(egui::TextEdit::singleline(&mut th.name).desired_width(180.0)).changed());
-    ch |= row(ui, t("Animation FPS"), |ui| ui.add(egui::Slider::new(&mut th.fps, 1..=60)).on_hover_text(t("used with GIF/video; 60 reduces tearing on the panel")).changed());
-    if let Some(e) = cx.error {
-        ui.colored_label(egui::Color32::from_rgb(255, 120, 100), tf("⚠ background: {}", &[&crate::i18n::t_dyn(e)]));
-    }
-    ui.separator();
-    ui.label(RichText::new(t("Background")).strong());
-    let kind = match &th.background {
-        Background::Color { .. } => 0,
-        Background::Gradient { .. } => 1,
-        Background::Image { .. } => 2,
-        Background::Media { .. } => 3,
-    };
-    let mut nk = kind;
-    ui.horizontal(|ui| {
-        for (i, n) in ["Color", "Gradient", "Image", "GIF/Video"].iter().enumerate() {
-            ui.selectable_value(&mut nk, i, t(n));
-        }
-    });
-    if nk != kind {
-        th.background = match nk {
-            0 => Background::Color { color: Color::rgba(5, 7, 13, 255) },
-            1 => Background::Gradient { from: Color::rgba(20, 24, 60, 255), to: Color::rgba(0, 0, 0, 255), angle: 0.0 },
-            2 => Background::Image { path: String::new(), fit: Fit::Cover },
-            _ => Background::Media { path: String::new(), fit: Fit::Cover },
+const PLACE: Num = Num::new(-2000., 4000., 1.).dec(1);
+const SIDE: Num = Num::new(1., 4000., 1.).dec(1);
+const DECIMALS: Num = Num::new(0., 3., 0.05);
+const VALUE: Num = Num::new(-1e6, 1e6, 0.5).dec(2);
+const ANGLE: Num = Num::new(-360., 360., 1.).suf("°");
+const CORNER: Num = Num::new(0., 1000., 0.5).dec(1);
+const PERCENT: Num = Num::new(0., 100., 1.).suf("%");
+
+const FITS: [(Fit, &str); 3] = [(Fit::Cover, "Cover"), (Fit::Contain, "Contain"), (Fit::Stretch, "Stretch")];
+const SHAPES: [(ShapeKind, &str); 3] = [(ShapeKind::Rect, "Rectangle"), (ShapeKind::Ellipse, "Ellipse"), (ShapeKind::Line, "Line")];
+const ALIGNS: [Align; 3] = [Align::Left, Align::Center, Align::Right];
+const VALIGNS: [VAlign; 3] = [VAlign::Top, VAlign::Middle, VAlign::Bottom];
+const HOT: Color = Color([255, 70, 70, 255]);
+
+type W<'a> = &'a mut Window;
+type Cx<'a, 'b> = &'a mut Context<'b, Editor>;
+
+fn error_box(text: String) -> AnyElement {
+    div()
+        .flex()
+        .gap(px(8.))
+        .p(px(10.))
+        .rounded(px(11.))
+        .bg(pal::bad().opacity(0.12))
+        .text_size(px(12.))
+        .text_color(pal::bad())
+        .child(ic(icon::WARN, 15., pal::bad()).mt(px(1.)))
+        .child(div().flex_1().min_w_0().child(text))
+        .into_any_element()
+}
+
+impl Editor {
+    pub fn draw_right(&mut self, w: W, cx: Cx) -> AnyElement {
+        let body = match self.sel[..] {
+            [] => self.nothing_selected(w, cx),
+            [id] => self.widget_props(id, w, cx),
+            _ => self.several(cx),
         };
-        ch = true;
+        look::card().size_full().children(body).into_any_element()
     }
-    match &mut th.background {
-        Background::Color { color } => ch |= row(ui, t("Color"), |ui| color_edit(ui, color)),
-        Background::Gradient { from, to, angle } => {
-            ch |= row(ui, t("Colors"), |ui| color_edit(ui, from) | color_edit(ui, to));
-            ch |= row(ui, t("Angle"), |ui| ui.add(egui::Slider::new(angle, 0.0..=360.0).suffix("°")).changed());
+
+    fn scroll(id: &'static str, body: Vec<AnyElement>) -> AnyElement {
+        div().id(id).flex().flex_col().flex_1().min_h_0().gap(px(8.)).p(px(10.)).overflow_y_scroll().children(body).into_any_element()
+    }
+
+    fn several(&mut self, cx: Cx) -> Vec<AnyElement> {
+        let icons = [
+            (icon::AL_LEFT, t("Left")),
+            (icon::AL_CENTER, t("Horizontal center")),
+            (icon::AL_RIGHT, t("Right")),
+            (icon::AL_TOP, t("Top")),
+            (icon::AL_MIDDLE, t("Vertical center")),
+            (icon::AL_BOTTOM, t("Bottom")),
+        ];
+        let tools = icons.iter().enumerate().map(|(i, (p, hint))| self.tool(("al", i), p, hint, false, cx, move |e, _, cx| e.align_selection(i, cx))).collect::<Vec<_>>();
+        vec![
+            div().px(px(14.)).pt(px(14.)).child(look::title(tf("{} items selected", &[&self.sel.len()]))).into_any_element(),
+            div().px(px(14.)).pt(px(6.)).child(look::note(t("Drag on the canvas to move them together; right-click for order, lock, duplicate."))).into_any_element(),
+            Self::scroll("several", vec![self.section("Align", vec![div().flex().justify_between().children(tools).into_any_element()], cx)]),
+        ]
+    }
+
+    // ---------- one widget ----------
+    fn widget_props(&mut self, id: u64, w: W, cx: Cx) -> Vec<AnyElement> {
+        let Some(wid) = self.theme.get(id).cloned() else { return vec![] };
+        let name = self.text("w:name", &wid.name, "", 1, put(id, |w, v| w.name = v), w, cx);
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .px(px(12.))
+            .pt(px(12.))
+            .pb(px(2.))
+            .child(
+                div()
+                    .id("kind")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(34.))
+                    .rounded(px(10.))
+                    .bg(pal::accent().opacity(0.14))
+                    .child(ic(look::kind_icon(wid.kind.type_name()), 18., pal::accent()))
+                    .tooltip(look::tip(t(wid.kind.type_name()))),
+            )
+            .child(div().flex_1().min_w_0().child(name))
+            .child(self.tool("close", icon::CLOSE, t("Deselect (Esc)"), false, cx, |e, _, _| e.select(vec![])));
+        let mut body = vec![];
+        if let Some(e) = self.engine.errors.lock().unwrap().get(&id) {
+            body.push(error_box(t_dyn(e)));
         }
-        Background::Image { path, fit } | Background::Media { path, fit } => {
-            ui.horizontal(|ui| {
-                ui.label(if path.is_empty() { t("no file").to_string() } else { path.clone() });
-                if ui.button(t("📂 Upload file…")).clicked() {
-                    if let Some(n) = pick_media(cx.theme_dir, nk == 2, cx.toast) {
-                        *path = n;
-                        ch = true;
-                    }
+        let content = self.content(&wid, w, cx);
+        body.push(self.section("Content", content, cx));
+        let mut kind = wid.kind.clone();
+        let shows_text = !matches!(kind, WidgetKind::Gauge { show_value: false, .. });
+        if let Some(s) = kind.style_mut().filter(|_| shows_text) {
+            let text = self.text_style(id, s, w, cx);
+            body.push(self.section("Text style", text, cx));
+        }
+        let pos = self.place(&wid, w, cx);
+        body.push(self.section("Position and size", pos, cx));
+        if let Some(s) = kind.style_mut().filter(|_| shows_text) {
+            let effects = self.effects(id, s, w, cx);
+            body.push(self.section("Effects", effects, cx));
+        }
+        vec![head.into_any_element(), Self::scroll("props", body)]
+    }
+
+    fn place(&mut self, wid: &Widget, w: W, cx: Cx) -> Vec<AnyElement> {
+        let id = wid.id;
+        let xy = vec![self.number("w:x", wid.x, PLACE.pre("X  "), put(id, |w, v| w.x = v), w, cx), self.number("w:y", wid.y, PLACE.pre("Y  "), put(id, |w, v| w.y = v), w, cx)];
+        let wh = vec![self.number("w:w", wid.w, SIDE, put(id, |w, v| w.w = v), w, cx), small("×"), self.number("w:h", wid.h, SIDE, put(id, |w, v| w.h = v), w, cx)];
+        let rot = self.slider("w:rot", wid.rotation, Num::new(-180., 180., 1.).dec(1).suf("°"), put(id, |w, v| w.rotation = v), w, cx);
+        let opa = self.slider("w:opa", wid.opacity * 100., PERCENT, put(id, |w, v: f32| w.opacity = v / 100.), w, cx);
+        let icons = [
+            (icon::AL_LEFT, t("Left")),
+            (icon::AL_CENTER, t("Horizontal center")),
+            (icon::AL_RIGHT, t("Right")),
+            (icon::AL_TOP, t("Top")),
+            (icon::AL_MIDDLE, t("Vertical center")),
+            (icon::AL_BOTTOM, t("Bottom")),
+        ];
+        let mut tools: Vec<AnyElement> = icons
+            .iter()
+            .enumerate()
+            .map(|(i, (p, hint))| {
+                self.tool(("al", i), p, hint, false, cx, move |e, _, cx| {
+                    let (cw, ch) = (e.theme.width as f32, e.theme.height as f32);
+                    e.edit_widget(id, cx, |w| super::editor::align(w, i, (0., 0., cw, ch)))
+                })
+            })
+            .collect();
+        tools.push(self.tool("full", icon::FIT, t("Full screen"), false, cx, move |e, _, cx| {
+            let (cw, ch) = (e.theme.width as f32, e.theme.height as f32);
+            e.edit_widget(id, cx, |w| (w.x, w.y, w.w, w.h) = (0., 0., cw, ch))
+        }));
+        vec![
+            row(t("Position"), xy).into_any_element(),
+            row(t("Size"), wh).into_any_element(),
+            row(t("Rotation"), rot).into_any_element(),
+            row(t("Opacity"), opa).into_any_element(),
+            div().flex().justify_between().pt(px(4.)).children(tools).into_any_element(),
+        ]
+    }
+
+    /// Searchable list of sensors with their values right now.
+    fn sensor_list(&mut self, id: &'static str, sensor: &str, set_to: Set<String>, w: W, cx: Cx) -> AnyElement {
+        let snap = self.hub.snapshot();
+        let shown = match snap.get(sensor) {
+            Some(r) => format!("{}   {:.1} {}", sensor_text(&r.label), r.value, r.unit),
+            None if sensor.is_empty() => t("choose sensor").into(),
+            None => tf("{} (no reading)", &[&sensor]),
+        };
+        let items = move |_: &Editor| {
+            let item = |id: &String| {
+                let r = snap.map.get(id)?;
+                Some(Item { value: r.id.clone(), text: sensor_text(&r.label), extra: format!("{:.1} {}", r.value, r.unit), group: sensor_text(&r.group) })
+            };
+            snap.order.iter().filter_map(item).collect()
+        };
+        self.list(id, shown, items, sensor, set_to, w, cx)
+    }
+    fn sensor_row(&mut self, id: u64, sensor: &str, w: W, cx: Cx) -> AnyElement {
+        let l = self.sensor_list("w:sensor", sensor, k!(id, Sensor | Gauge | Bar | Graph.sensor), w, cx);
+        row(t("Sensor"), vec![l]).into_any_element()
+    }
+    fn range_row(&mut self, id: u64, r: &Range, w: W, cx: Cx) -> AnyElement {
+        fn of(w: &mut Widget) -> Option<&mut Range> {
+            match &mut w.kind {
+                WidgetKind::Gauge { range, .. } | WidgetKind::Bar { range, .. } => Some(range),
+                WidgetKind::Graph { range, .. } => range.as_mut(),
+                _ => None,
+            }
+        }
+        let min = put(id, |w, v: f32| if let Some(r) = of(w) { r.min = v as f64 });
+        let max = put(id, |w, v: f32| if let Some(r) = of(w) { r.max = v as f64 });
+        let a = self.number("w:min", r.min as f32, VALUE.pre(t("min ")), min, w, cx);
+        let b = self.number("w:max", r.max as f32, VALUE.pre(t("max ")), max, w, cx);
+        row(t("Range"), vec![a, b]).into_any_element()
+    }
+    fn fit_row(&mut self, fit: Fit, set_to: Set<Fit>, cx: Cx) -> AnyElement {
+        let names = FITS.map(|f| (None, t(f.1)));
+        let c = self.choice("fit", &names, FITS.iter().position(|f| f.0 == fit).unwrap_or(0), set(move |e, i: usize, cx| set_to(e, FITS[i].0, cx)), cx);
+        row(t("Fit"), vec![c]).into_any_element()
+    }
+    /// Name of a media file and the button that picks another.
+    fn file_row(&mut self, path: &str, only_images: bool, set_to: Set<String>, cx: Cx) -> AnyElement {
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(if path.is_empty() { pal::faint() } else { pal::text() }).child(if path.is_empty() { t("no file").to_string() } else { path.to_string() }))
+            .child(btn("pick", Some(icon::FOLDER), t("Choose…"), Tone::Plain).on_click(cx.listener(move |e, _, _, cx| {
+                let s = set_to.clone();
+                e.pick_media(only_images, cx, move |e, name, cx| s(e, name, cx))
+            })))
+            .into_any_element()
+    }
+
+    fn content(&mut self, wid: &Widget, w: W, cx: Cx) -> Vec<AnyElement> {
+        let id = wid.id;
+        let mut b: Vec<AnyElement> = vec![];
+        match &wid.kind {
+            WidgetKind::Text { text, .. } => {
+                b.push(self.text("w:text", text, "", 3, k!(id, Text.text), w, cx).into_any_element());
+                let insert = put(id, |w, v: String| if let WidgetKind::Text { text, .. } = &mut w.kind { text.push_str(&format!("{{{v}:u}}")) });
+                // the text box follows the theme only while it is not in use
+                let snap = self.hub.snapshot();
+                let items = move |_: &Editor| {
+                    let item = |id: &String| snap.map.get(id).map(|r| Item { value: r.id.clone(), text: sensor_text(&r.label), extra: format!("{:.1} {}", r.value, r.unit), group: sensor_text(&r.group) });
+                    snap.order.iter().filter_map(item).collect()
+                };
+                b.push(self.list("w:insert", t("Insert a sensor").into(), items, "", insert, w, cx));
+                b.push(look::note(t("{cpu.temp} value · {cpu.temp:1u} 1 decimal + unit · {time:%H:%M}")).into_any_element());
+            }
+            WidgetKind::Sensor { sensor, decimals, show_unit, prefix, suffix, .. } => {
+                b.push(self.sensor_row(id, sensor, w, cx));
+                let n = self.number("w:dec", *decimals as f32, DECIMALS, k!(id, Sensor.decimals, |v: f32| v as u8), w, cx);
+                let u = self.toggle("unit", t("unit"), *show_unit, k!(id, Sensor.show_unit), cx);
+                b.push(row(t("Decimals"), vec![n, u]).into_any_element());
+                let p = self.text("w:prefix", prefix, t("before"), 1, k!(id, Sensor.prefix), w, cx).into_any_element();
+                let s = self.text("w:suffix", suffix, t("after"), 1, k!(id, Sensor.suffix), w, cx).into_any_element();
+                b.push(row(t("Extra text"), vec![p, s]).into_any_element());
+            }
+            WidgetKind::Clock { format, .. } => {
+                let ex = |p: &(&str, &str, &str)| if crate::i18n::is_pt() { p.2 } else { p.1 }.to_string();
+                let now = CLOCK_PRESETS.iter().find(|p| p.0 == format).map(ex).unwrap_or(t("custom").into());
+                let items = move |_: &Editor| CLOCK_PRESETS.iter().map(|p| Item::new(p.0, ex(p))).collect();
+                // replaces the format box's text as well
+                let choose = set(move |e: &mut Editor, v: String, cx| {
+                    e.fields.remove("w:format");
+                    k!(id, Clock.format)(e, v, cx)
+                });
+                let l = self.list("w:preset", now, items, format, choose, w, cx);
+                b.push(row(t("Show"), vec![l]).into_any_element());
+                let f = self.text("w:format", format, "%H:%M", 1, k!(id, Clock.format), w, cx).into_any_element();
+                b.push(row(t("Format"), vec![f]).into_any_element());
+                b.push(look::note(t("%H hour · %M min · %S sec · %d day · %m month · %Y year · %a/%A weekday · %b/%B month name")).into_any_element());
+            }
+            WidgetKind::Gauge { sensor, range, start_angle, sweep, thickness, color, color_end, track, round_caps, show_value, decimals, show_unit, .. } => {
+                b.push(self.sensor_row(id, sensor, w, cx));
+                b.push(self.range_row(id, range, w, cx));
+                let s = self.number("w:start", *start_angle, ANGLE.pre(t("start ")), k!(id, Gauge.start_angle), w, cx);
+                let e = self.number("w:sweep", *sweep, ANGLE.pre(t("sweep ")), k!(id, Gauge.sweep), w, cx);
+                b.push(row(t("Arc"), vec![s, e]).into_any_element());
+                let n = self.number("w:thick", *thickness, Num::new(1., 300., 0.5).dec(1), k!(id, Gauge.thickness), w, cx);
+                let r = self.toggle("caps", t("Round ends"), *round_caps, k!(id, Gauge.round_caps), cx);
+                b.push(row(t("Thickness"), vec![n]).into_any_element());
+                b.push(r);
+                let a = self.color("w:color", *color, k!(id, Gauge.color), w, cx);
+                let t2 = self.color("w:track", *track, k!(id, Gauge.track), w, cx);
+                b.push(row(t("Colors"), vec![a, small(t("track")), t2]).into_any_element());
+                b.push(self.opt_color("w:end", t("Color at maximum (gradient)"), *color_end, HOT, k!(id, Gauge.color_end), w, cx));
+                let v = self.toggle("value", t("Show the value"), *show_value, k!(id, Gauge.show_value), cx);
+                b.push(v);
+                if *show_value {
+                    let n = self.number("w:dec", *decimals as f32, DECIMALS, k!(id, Gauge.decimals, |v: f32| v as u8), w, cx);
+                    let u = self.toggle("unit", t("unit"), *show_unit, k!(id, Gauge.show_unit), cx);
+                    b.push(row(t("Decimals"), vec![n, u]).into_any_element());
                 }
-            });
-            ch |= row(ui, t("Fit"), |ui| fit_ui(ui, fit));
+            }
+            WidgetKind::Bar { sensor, range, vertical, color, color_end, track, radius } => {
+                b.push(self.sensor_row(id, sensor, w, cx));
+                b.push(self.range_row(id, range, w, cx));
+                let dir = self.choice("dir", &[(None, t("Horizontal")), (None, t("Vertical"))], *vertical as usize, k!(id, Bar.vertical, |i: usize| i == 1), cx);
+                b.push(row(t("Direction"), vec![dir]).into_any_element());
+                let r = self.number("w:radius", *radius, CORNER, k!(id, Bar.radius), w, cx);
+                b.push(row(t("Corners"), vec![r]).into_any_element());
+                let a = self.color("w:color", *color, k!(id, Bar.color), w, cx);
+                let t2 = self.color("w:track", *track, k!(id, Bar.track), w, cx);
+                b.push(row(t("Colors"), vec![a, small(t("track")), t2]).into_any_element());
+                b.push(self.opt_color("w:end", t("Color at maximum (gradient)"), *color_end, HOT, k!(id, Bar.color_end), w, cx));
+            }
+            WidgetKind::Graph { sensor, range, seconds, color, fill, line_width, background } => {
+                b.push(self.sensor_row(id, sensor, w, cx));
+                let auto = self.toggle("auto", t("automatic"), range.is_none(), k!(id, Graph.range, |on: bool| (!on).then(Range::default)), cx);
+                b.push(row(t("Scale"), vec![auto]).into_any_element());
+                if let Some(r) = range {
+                    b.push(self.range_row(id, r, w, cx));
+                }
+                let n = self.slider("w:secs", *seconds as f32, Num::new(10., 600., 1.).suf(" s"), k!(id, Graph.seconds, |v: f32| v as u32), w, cx);
+                b.push(row(t("Window"), n).into_any_element());
+                let a = self.color("w:color", *color, k!(id, Graph.color), w, cx);
+                let n = self.number("w:line", *line_width, Num::new(0.5, 30., 0.1).dec(1), k!(id, Graph.line_width), w, cx);
+                b.push(row(t("Line"), vec![a, n]).into_any_element());
+                let f = self.color("w:fill", *fill, k!(id, Graph.fill), w, cx);
+                let g = self.color("w:back", *background, k!(id, Graph.background), w, cx);
+                b.push(row(t("Fill"), vec![f, small(t("background")), g]).into_any_element());
+            }
+            WidgetKind::Image { path, fit, radius } | WidgetKind::Media { path, fit, radius } => {
+                b.push(self.file_row(path, false, k!(id, Image | Media.path), cx));
+                b.push(self.fit_row(*fit, k!(id, Image | Media.fit), cx));
+                let r = self.number("w:radius", *radius, CORNER, k!(id, Image | Media.radius), w, cx);
+                b.push(row(t("Corners"), vec![r]).into_any_element());
+                b.push(look::note(t("GIFs and videos (mp4, mkv, webm…) animate; video uses ffmpeg.")).into_any_element());
+            }
+            WidgetKind::Shape { shape, fill, stroke, stroke_width, radius } => {
+                let names = SHAPES.map(|s| (None, t(s.1)));
+                let s = self.choice("shape", &names, SHAPES.iter().position(|s| s.0 == *shape).unwrap_or(0), k!(id, Shape.shape, |i: usize| SHAPES[i].0), cx);
+                b.push(s);
+                b.push(self.opt_color("w:fill", t("Fill color"), *fill, Color([255, 255, 255, 60]), k!(id, Shape.fill), w, cx));
+                b.push(self.opt_color("w:stroke", t("Border"), *stroke, Color::WHITE, k!(id, Shape.stroke), w, cx));
+                let n = self.number("w:thick", *stroke_width, Num::new(0., 200., 0.2).dec(1), k!(id, Shape.stroke_width), w, cx);
+                b.push(row(t("Thickness"), vec![n]).into_any_element());
+                if *shape == ShapeKind::Rect {
+                    let r = self.number("w:radius", *radius, CORNER, k!(id, Shape.radius), w, cx);
+                    b.push(row(t("Corners"), vec![r]).into_any_element());
+                }
+            }
         }
+        b
     }
-    ch
+
+    fn text_style(&mut self, id: u64, s: &TextStyle, w: W, cx: Cx) -> Vec<AnyElement> {
+        let fonts = |e: &Editor| e.fonts.iter().map(|f| Item::new(f.value.clone(), f.name.clone())).collect();
+        let font = self.list("w:font", super::fonts::font_label(&s.font), fonts, &s.font, style(id, |s, v| s.font = v), w, cx);
+        let file = self.tool("fontfile", icon::FOLDER, t("Choose a font file"), false, cx, move |e, _, cx| {
+            e.pick_file(
+                || rfd::FileDialog::new().add_filter(t("Fonts"), &["ttf", "otf"]).pick_file(),
+                cx,
+                move |e, p, cx| style(id, |s, v| s.font = v)(e, p.to_string_lossy().to_string(), cx),
+            )
+        });
+        let size = self.number("w:size", s.size, Num::new(4., 600., 0.5).dec(1), style(id, |s, v| s.size = v), w, cx);
+        let color = self.color("w:tcolor", s.color, style(id, |s, v| s.color = v), w, cx);
+        let on = s.bold;
+        let bold = div()
+            .id("bold")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(30.))
+            .rounded(px(9.))
+            .border_1()
+            .border_color(pal::line())
+            .bg(if on { pal::accent().opacity(0.18) } else { pal::field() })
+            .text_color(if on { pal::accent() } else { pal::dim() })
+            .font_weight(FontWeight::BOLD)
+            .cursor_pointer()
+            .child("B")
+            .tooltip(look::tip(t("Bold")))
+            .on_click(cx.listener(move |e, _, _, cx| style(id, |s, v| s.bold = v)(e, !on, cx)))
+            .into_any_element();
+        let h = [(Some(icon::TX_LEFT), t("Left")), (Some(icon::TX_CENTER), t("Horizontal center")), (Some(icon::TX_RIGHT), t("Right"))];
+        let v = [(Some(icon::AL_TOP), t("Top")), (Some(icon::AL_MIDDLE), t("Vertical center")), (Some(icon::AL_BOTTOM), t("Bottom"))];
+        let h = self.choice("halign", &h, ALIGNS.iter().position(|a| *a == s.align).unwrap_or(1), style(id, |s, i: usize| s.align = ALIGNS[i]), cx);
+        let v = self.choice("valign", &v, VALIGNS.iter().position(|a| *a == s.valign).unwrap_or(1), style(id, |s, i: usize| s.valign = VALIGNS[i]), cx);
+        let ls = self.number("w:spacing", s.letter_spacing, Num::new(-20., 100., 0.2).dec(1), style(id, |s, v| s.letter_spacing = v), w, cx);
+        let lh = self.number("w:lineh", s.line_height, Num::new(0.5, 3., 0.01).dec(2), style(id, |s, v| s.line_height = v), w, cx);
+        vec![
+            row(t("Font"), vec![font, file]).into_any_element(),
+            row(t("Font size"), vec![size, bold, color]).into_any_element(),
+            row(t("Alignment"), vec![h, v]).into_any_element(),
+            row(t("Spacing"), vec![ls, small(t("line")), lh]).into_any_element(),
+        ]
+    }
+
+    fn effects(&mut self, id: u64, s: &TextStyle, w: W, cx: Cx) -> Vec<AnyElement> {
+        fn sh<T: 'static>(id: u64, f: impl Fn(&mut Shadow, T) + 'static) -> Set<T> {
+            style(id, move |s, v| if let Some(x) = &mut s.shadow { f(x, v) })
+        }
+        const OFF: Num = Num::new(-50., 50., 0.2).dec(1);
+        let mut b = vec![];
+        let on = self.toggle("shadow", t("Shadow"), s.shadow.is_some(), style(id, |s, on: bool| s.shadow = on.then(Shadow::default)), cx);
+        let col = s.shadow.as_ref().map(|x| self.color("w:shcolor", x.color, sh(id, |s, v| s.color = v), w, cx));
+        b.push(div().flex().justify_between().child(on).children(col).into_any_element());
+        if let Some(x) = &s.shadow {
+            let dx = self.number("w:shx", x.dx, OFF.pre("X  "), sh(id, |s, v| s.dx = v), w, cx);
+            let dy = self.number("w:shy", x.dy, OFF.pre("Y  "), sh(id, |s, v| s.dy = v), w, cx);
+            b.push(row(t("Offset"), vec![dx, dy]).into_any_element());
+            let n = self.slider("w:shblur", x.blur, Num::new(0., 30., 0.1).dec(1), sh(id, |s, v| s.blur = v), w, cx);
+            b.push(row(t("Blur"), n).into_any_element());
+        }
+        let on = self.toggle("outline", t("Outline"), s.outline.is_some(), style(id, |s, on: bool| s.outline = on.then_some((Color::BLACK, 2.))), cx);
+        let col = s.outline.map(|x| self.color("w:olcolor", x.0, style(id, |s, v| if let Some(o) = &mut s.outline { o.0 = v }), w, cx));
+        b.push(div().flex().justify_between().child(on).children(col).into_any_element());
+        if let Some(x) = s.outline {
+            let n = self.slider("w:olwidth", x.1, Num::new(0.5, 20., 0.1).dec(1), style(id, |s, v| if let Some(o) = &mut s.outline { o.1 = v }), w, cx);
+            b.push(row(t("Thickness"), n).into_any_element());
+        }
+        b
+    }
+
+    // ---------- nothing selected: the theme and the sensors ----------
+    fn nothing_selected(&mut self, w: W, cx: Cx) -> Vec<AnyElement> {
+        let tab = |on: bool, id: &'static str, icon: &'static str, text: &'static str| {
+            let fg = if on { pal::text() } else { pal::dim() };
+            div()
+                .id(id)
+                .flex()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .gap(px(7.))
+                .h(px(32.))
+                .rounded(px(10.))
+                .text_size(px(13.))
+                .text_color(fg)
+                .cursor_pointer()
+                .map(|d| if on { d.bg(pal::press()).font_weight(FontWeight::SEMIBOLD) } else { d.hover(|s| s.bg(pal::field())) })
+                .child(ic(icon, 15., if on { pal::accent() } else { fg }))
+                .child(text)
+        };
+        let on = self.sensors_tab;
+        let pick = |on: bool| {
+            move |e: &mut Editor, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<Editor>| {
+                e.sensors_tab = on;
+                cx.notify();
+            }
+        };
+        let tabs = div().flex().gap(px(4.)).m(px(10.)).mb(px(0.)).p(px(3.)).rounded(px(13.)).bg(pal::field()).child(tab(!on, "t-theme", icon::PALETTE, t("Theme")).on_click(cx.listener(pick(false)))).child(tab(on, "t-sensors", icon::PULSE, t("Sensors")).on_click(cx.listener(pick(true))));
+        let body = if on { self.sensors_tab(w, cx) } else { self.theme_tab(w, cx) };
+        std::iter::once(tabs.into_any_element()).chain(body).collect()
+    }
+
+    fn theme_tab(&mut self, w: W, cx: Cx) -> Vec<AnyElement> {
+        let th = self.theme.clone();
+        let mut body = vec![];
+        if let Some(e) = self.engine.errors.lock().unwrap().get(&0) {
+            body.push(error_box(tf("background: {}", &[&t_dyn(e)])));
+        }
+        let name = self.text("t:name", &th.name, "", 1, set(|e, v, cx| e.edit(cx, |t| t.name = v)), w, cx).into_any_element();
+        let fps = self.slider("t:fps", th.fps as f32, Num::new(1., 60., 0.3).suf(" fps"), set(|e, v: f32, cx| e.edit(cx, |t| t.fps = v as u32)), w, cx);
+        let general = vec![row(t("Name"), vec![name]).into_any_element(), row(t("Animation"), fps).into_any_element(), look::note(t("used with GIF/video; 60 reduces tearing on the panel")).into_any_element()];
+        body.push(self.section("General", general, cx));
+        let kind = match &th.background {
+            Background::Color { .. } => 0,
+            Background::Gradient { .. } => 1,
+            Background::Image { .. } => 2,
+            Background::Media { .. } => 3,
+        };
+        let change = set(move |e: &mut Editor, i: usize, cx| {
+            if i == kind {
+                return;
+            }
+            e.edit(cx, |t| {
+                t.background = match i {
+                    0 => Background::Color { color: Color::rgba(5, 7, 13, 255) },
+                    1 => Background::Gradient { from: Color::rgba(20, 24, 60, 255), to: Color::rgba(0, 0, 0, 255), angle: 0. },
+                    2 => Background::Image { path: String::new(), fit: Fit::Cover },
+                    _ => Background::Media { path: String::new(), fit: Fit::Cover },
+                }
+            })
+        });
+        let mut b = vec![self.choice("bg", &[(None, t("Color")), (None, t("Gradient")), (None, t("Image")), (None, t("GIF/Video"))], kind, change, cx)];
+        match th.background {
+            Background::Color { color } => {
+                let s = set(|e: &mut Editor, v, cx| e.edit(cx, |t| if let Background::Color { color } = &mut t.background { *color = v }));
+                let x = self.color("t:color", color, s, w, cx);
+                b.push(row(t("Color"), vec![x]).into_any_element());
+            }
+            Background::Gradient { from, to, angle } => {
+                let s = set(|e: &mut Editor, v, cx| e.edit(cx, |t| if let Background::Gradient { from, .. } = &mut t.background { *from = v }));
+                let x = self.color("t:from", from, s, w, cx);
+                let s = set(|e: &mut Editor, v, cx| e.edit(cx, |t| if let Background::Gradient { to, .. } = &mut t.background { *to = v }));
+                let y = self.color("t:to", to, s, w, cx);
+                b.push(row(t("Colors"), vec![x, small(t("to")), y]).into_any_element());
+                let s = set(|e: &mut Editor, v, cx| e.edit(cx, |t| if let Background::Gradient { angle, .. } = &mut t.background { *angle = v }));
+                let n = self.slider("t:angle", angle, Num::new(0., 360., 1.).suf("°"), s, w, cx);
+                b.push(row(t("Angle"), n).into_any_element());
+            }
+            Background::Image { path, fit } | Background::Media { path, fit } => {
+                let s = set(|e: &mut Editor, v, cx| e.edit(cx, |t| if let Background::Image { path, .. } | Background::Media { path, .. } = &mut t.background { *path = v }));
+                b.push(self.file_row(&path, kind == 2, s, cx));
+                let s = set(|e: &mut Editor, v, cx| e.edit(cx, |t| if let Background::Image { fit, .. } | Background::Media { fit, .. } = &mut t.background { *fit = v }));
+                b.push(self.fit_row(fit, s, cx));
+            }
+        }
+        body.push(self.section("Background", b, cx));
+        vec![Self::scroll("theme", body)]
+    }
+
+    fn sensors_tab(&mut self, w: W, cx: Cx) -> Vec<AnyElement> {
+        let snap = self.hub.snapshot();
+        let filter = self.sensor_filter.clone();
+        let search = self.text("t:filter", &filter, t("filter…"), 1, set(|e, v, _| e.sensor_filter = v), w, cx);
+        let needle = filter.to_lowercase();
+        let mut rows = vec![];
+        let mut group = String::new();
+        for (i, r) in snap.order.iter().filter_map(|id| snap.map.get(id)).enumerate() {
+            let label = sensor_text(&r.label);
+            if !needle.is_empty() && !label.to_lowercase().contains(&needle) && !r.label.to_lowercase().contains(&needle) && !r.id.contains(&needle) {
+                continue;
+            }
+            if r.group != group {
+                group = r.group.clone();
+                rows.push(div().flex_none().px(px(8.)).pt(px(10.)).pb(px(3.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(pal::faint()).child(sensor_text(&group)).into_any_element());
+            }
+            let id = r.id.clone();
+            rows.push(
+                div()
+                    .id(("sensor", i))
+                    .group("sensor")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(8.))
+                    .h(px(30.))
+                    .px(px(8.))
+                    .rounded(px(9.))
+                    .text_size(px(12.5))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(pal::hover()))
+                    .child(div().flex_1().min_w_0().truncate().text_color(pal::dim()).child(label))
+                    .child(div().flex_none().child(format!("{:.1} {}", r.value, r.unit)))
+                    .child(div().flex_none().opacity(0.25).group_hover("sensor", |s| s.opacity(1.)).child(ic(icon::PLUS, 14., pal::accent())))
+                    .tooltip(look::tip(SharedString::from(r.id.clone())))
+                    .on_click(cx.listener(move |e, _, _, cx| e.add_sensor(id.clone(), cx)))
+                    .into_any_element(),
+            );
+        }
+        if rows.is_empty() {
+            rows.push(div().p(px(8.)).child(look::note(if snap.order.is_empty() { t("Reading the sensors…") } else { t("Nothing found.") })).into_any_element());
+        }
+        vec![
+            div().px(px(12.)).pt(px(10.)).flex().flex_col().gap(px(8.)).child(look::note(t("Click a sensor to put it on the screen."))).child(search).into_any_element(),
+            div().id("sensors").flex().flex_col().flex_1().min_h_0().px(px(8.)).pb(px(8.)).overflow_y_scroll().children(rows).into_any_element(),
+        ]
+    }
 }

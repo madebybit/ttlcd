@@ -4,8 +4,15 @@
 //! bottom have no screen and are drawn plain. A face paused for its standby video is drawn dark
 //! and labelled, because its video plays on the face itself.
 
+use super::canvas::{v, V};
+use super::editor::Editor;
+use super::look::pal;
 use crate::faces::Face;
-use eframe::egui::{self, Color32, Mesh, Pos2, Sense, TextureHandle, TextureId, Vec2};
+use crate::i18n::t;
+use gpui::{div, img, px, AnyElement, Context, MouseButton, MouseDownEvent, RenderImage, prelude::*};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tiny_skia::{Color, FilterQuality, Paint, PathBuilder, Pattern, Pixmap, PixmapRef, SpreadMode, Stroke, StrokeDash, Transform};
 
 const YAW: f32 = -0.6;
 const PITCH: f32 = 0.45;
@@ -26,16 +33,25 @@ const BOTTOM: [V3; 4] = [[-1.0, -1.0, 1.0], [1.0, -1.0, 1.0], [1.0, -1.0, -1.0],
 /// Screen face label and its corners.
 const SCREENS: [(&str, [V3; 4]); 4] = [("USB1", FRONT), ("USB2", RIGHT), ("USB3", TOP), ("USB4", LEFT)];
 
+/// Side of the cube's picture in the window, and its resolution.
+const SIDE: f32 = 224.;
+const PX: u32 = 448;
+
 pub struct CubeView {
     yaw: f32,
     pitch: f32,
-    tex: Vec<(String, TextureHandle, u64)>,
     /// Screen face last chosen (the editor opens on Front).
     clicked: Option<&'static str>,
     /// Turn in progress after a side was chosen: start view, end view (yaw, pitch), start time.
-    target: Option<((f32, f32), (f32, f32), std::time::Instant)>,
+    target: Option<((f32, f32), (f32, f32), Instant)>,
     /// Every screen face is chosen (the editor's "All" tab).
     all: bool,
+    picture: Option<Arc<RenderImage>>,
+    /// What the picture was drawn from, and when.
+    drawn: Option<(String, Instant)>,
+    /// Faces without a picture: where their text goes and what it says.
+    notes: Vec<(V, &'static str)>,
+    area: std::rc::Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
 }
 
 /// View that shows a screen face head-on, turned slightly so the cube still reads as 3D.
@@ -49,12 +65,12 @@ fn view_of(label: &str) -> (f32, f32) {
     }
 }
 
-/// Highlight and corner label colour: the green of the connected face names in the top bar.
-const MARK: Color32 = Color32::from_rgb(80, 220, 120);
+/// Highlight colour of the chosen face.
+const MARK: [u8; 3] = [41, 211, 255];
 
 impl Default for CubeView {
     fn default() -> Self {
-        Self { yaw: YAW, pitch: PITCH, tex: Vec::new(), clicked: Some("USB1"), target: None, all: false }
+        Self { yaw: YAW, pitch: PITCH, clicked: Some("USB1"), target: None, all: false, picture: None, drawn: None, notes: vec![], area: Default::default() }
     }
 }
 
@@ -86,8 +102,8 @@ fn most_facing(yaw: f32, pitch: f32) -> &'static str {
 }
 
 /// Whether `p` lies inside the convex quad `q` (screen points in drawing order).
-fn inside(q: &[Pos2], p: Pos2) -> bool {
-    let side = |a: Pos2, b: Pos2| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+fn inside(q: &[V], p: V) -> bool {
+    let side = |a: V, b: V| (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
     let s: Vec<f32> = (0..q.len()).map(|i| side(q[i], q[(i + 1) % q.len()])).collect();
     s.iter().all(|&v| v >= 0.0) || s.iter().all(|&v| v <= 0.0)
 }
@@ -124,50 +140,22 @@ impl CubeView {
         while self.yaw - yaw > full / 2.0 {
             yaw += full;
         }
-        self.target = Some(((self.yaw, self.pitch), (yaw, pitch), std::time::Instant::now()));
+        self.target = Some(((self.yaw, self.pitch), (yaw, pitch), Instant::now()));
     }
 
-    fn texture(&mut self, ctx: &egui::Context, face: &Face) -> Option<TextureId> {
-        let p = face.engine.preview.lock().unwrap();
-        if p.w == 0 {
-            return None;
-        }
-        let slot = self.tex.iter().position(|(l, _, _)| *l == face.label);
-        match slot {
-            Some(i) => {
-                if self.tex[i].2 != p.seq {
-                    let img = egui::ColorImage::from_rgba_premultiplied([p.w, p.h], &p.rgba);
-                    self.tex[i].1.set(img, egui::TextureOptions::LINEAR);
-                    self.tex[i].2 = p.seq;
-                }
-                Some(self.tex[i].1.id())
-            }
-            None => {
-                let img = egui::ColorImage::from_rgba_premultiplied([p.w, p.h], &p.rgba);
-                let h = ctx.load_texture(format!("cube-{}", face.label), img, egui::TextureOptions::LINEAR);
-                let id = h.id();
-                self.tex.push((face.label.clone(), h, p.seq));
-                Some(id)
-            }
-        }
+    pub fn turning(&self) -> bool {
+        self.target.is_some()
     }
 
-    /// Draws the cube in a square as wide as the panel. `paused` lists the labels of faces
-    /// showing their standby video. Returns the label of a screen face that was clicked.
-    pub fn ui(&mut self, ui: &mut egui::Ui, faces: &[Face], paused: &[String]) -> Option<String> {
-        let side = ui.available_width().min(260.0);
-        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
-        if resp.dragged() {
-            let d = resp.drag_delta();
-            self.yaw += d.x * 0.01;
-            self.pitch = (self.pitch + d.y * 0.01).clamp(-1.5, 1.5);
-            self.target = None;
-        }
-        if resp.double_clicked() {
-            self.yaw = YAW;
-            self.pitch = PITCH;
-            self.target = None;
-        }
+    /// Where a corner lands in a square picture `side` wide.
+    fn place(&self, p: V3, side: f32) -> V {
+        let r = rotate(p, self.yaw, self.pitch);
+        v(side / 2. + r[0] * side / 3.5, side / 2. - r[1] * side / 3.5)
+    }
+
+    /// Draws the cube again when a face has a new frame or the cube turned. `paused` lists the
+    /// labels of faces showing their standby video. Returns whether the picture changed.
+    pub fn refresh(&mut self, faces: &[Face], paused: &[String], cx: &mut Context<Editor>) -> bool {
         if let Some(((fy, fp), (ty, tp), start)) = self.target {
             let t = (start.elapsed().as_secs_f32() / TURN_SECS).min(1.0);
             // ease in and out
@@ -177,107 +165,146 @@ impl CubeView {
             if t >= 1.0 {
                 self.target = None;
             }
-            ui.ctx().request_repaint();
         }
-        let click = if resp.clicked() { resp.interact_pointer_pos() } else { None };
-        resp.on_hover_text(crate::i18n::t("Click a face to edit it; drag to turn the cube; double-click resets the view."));
-        let mut picked = None;
-        let (yaw, pitch) = (self.yaw, self.pitch);
-        let facing_now = most_facing(yaw, pitch);
-        let mut outlines: Vec<(Vec<Pos2>, &'static str)> = Vec::new();
-        let scale = side / 2.0 / 1.75;
-        let center = rect.center();
-        let to_screen = |p: V3| -> Pos2 {
-            let r = rotate(p, yaw, pitch);
-            center + Vec2::new(r[0], -r[1]) * scale
-        };
-        let painter = ui.painter_at(rect);
-        let uv = [Pos2::new(0.0, 0.0), Pos2::new(1.0, 0.0), Pos2::new(1.0, 1.0), Pos2::new(0.0, 1.0)];
-        // a plain face samples the white texel; a picture face maps the whole picture
-        let quad = |mesh: &mut Mesh, c: &[V3; 4], color: Color32, picture: bool| {
-            let base = mesh.vertices.len() as u32;
-            for k in 0..4 {
-                let uv = if picture { uv[k] } else { egui::epaint::WHITE_UV };
-                mesh.vertices.push(egui::epaint::Vertex { pos: to_screen(c[k]), uv, color });
+        let view = format!("{}|{}|{:?}|{}|{paused:?}", self.yaw, self.pitch, self.clicked, self.all);
+        let key = faces.iter().fold(view.clone(), |k, f| format!("{k}|{}", f.engine.preview.lock().unwrap().seq));
+        if let Some((old, at)) = &self.drawn {
+            // the faces' frames alone: ten times a second is enough
+            if *old == key || old.starts_with(&view) && at.elapsed() < Duration::from_millis(100) {
+                return false;
             }
-            mesh.indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+        self.drawn = Some((key, Instant::now()));
+        let Some(pm) = self.raster(faces, paused) else { return false };
+        if let Some(old) = std::mem::replace(&mut self.picture, super::to_image(pm.data(), PX, PX)) {
+            cx.drop_image(old, None);
+        }
+        true
+    }
+
+    fn raster(&mut self, faces: &[Face], paused: &[String]) -> Option<Pixmap> {
+        let side = PX as f32;
+        let mut pm = Pixmap::new(PX, PX)?;
+        self.notes.clear();
+        let (yaw, pitch) = (self.yaw, self.pitch);
+        let quad = |me: &Self, c: &[V3; 4]| {
+            let q = c.map(|p| me.place(p, side));
+            let mut b = PathBuilder::new();
+            b.move_to(q[0].x, q[0].y);
+            q[1..].iter().for_each(|p| b.line_to(p.x, p.y));
+            b.close();
+            b.finish().map(|path| (q, path))
         };
-        let shade = |c: &[V3; 4], rgb: [u8; 3]| {
-            let l = light(c, yaw, pitch);
-            Color32::from_rgb((rgb[0] as f32 * l) as u8, (rgb[1] as f32 * l) as u8, (rgb[2] as f32 * l) as u8)
+        let plain = |rgb: [u8; 3], l: f32| {
+            let mut p = Paint::default();
+            p.set_color(Color::from_rgba8((rgb[0] as f32 * l) as u8, (rgb[1] as f32 * l) as u8, (rgb[2] as f32 * l) as u8, 255));
+            p
         };
         for c in [BACK, BOTTOM] {
             if facing(&c, yaw, pitch) {
-                let mut m = Mesh::default();
-                quad(&mut m, &c, shade(&c, [70, 72, 78]), false);
-                painter.add(m);
+                pm.fill_path(&quad(self, &c)?.1, &plain([62, 66, 76], light(&c, yaw, pitch)), Default::default(), Transform::identity(), None);
             }
         }
+        let front = most_facing(yaw, pitch);
+        let mut outlines = vec![];
         for (label, c) in SCREENS {
             if !facing(&c, yaw, pitch) {
                 continue;
             }
+            let (q, path) = quad(self, &c)?;
+            let l = light(&c, yaw, pitch);
+            pm.fill_path(&path, &plain([24, 30, 44], l), Default::default(), Transform::identity(), None);
             let face = faces.iter().find(|f| f.label == label);
             let is_paused = paused.iter().any(|p| p == label);
-            let tex = if is_paused { None } else { face.and_then(|f| self.texture(ui.ctx(), f)) };
-            match tex {
-                Some(id) => {
-                    let mut m = Mesh::with_texture(id);
-                    quad(&mut m, &c, shade(&c, [255, 255, 255]), true);
-                    painter.add(m);
-                }
-                None => {
-                    let mut m = Mesh::default();
-                    quad(&mut m, &c, shade(&c, [24, 30, 44]), false);
-                    painter.add(m);
-                    let mid = to_screen([0, 1, 2].map(|k| c.iter().map(|p| p[k]).sum::<f32>() / 4.0));
-                    let text = if face.is_none() {
-                        crate::i18n::t("not connected")
-                    } else if is_paused {
-                        crate::i18n::t("standby")
-                    } else {
-                        crate::i18n::t("no picture yet")
-                    };
-                    painter.text(mid, egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(13.0), Color32::LIGHT_GRAY);
+            let mut shown = false;
+            if let Some(f) = face.filter(|_| !is_paused) {
+                let p = f.engine.preview.lock().unwrap();
+                if let Some(pic) = PixmapRef::from_bytes(&p.rgba, p.w as u32, p.h as u32) {
+                    let (w, h) = (p.w as f32, p.h as f32);
+                    // a flat face seen without perspective is the picture under an affine map
+                    let map = Transform::from_row((q[1].x - q[0].x) / w, (q[1].y - q[0].y) / w, (q[3].x - q[0].x) / h, (q[3].y - q[0].y) / h, q[0].x, q[0].y);
+                    pm.fill_path(&path, &plain([0, 0, 0], 1.), Default::default(), Transform::identity(), None);
+                    let paint = Paint { shader: Pattern::new(pic, SpreadMode::Pad, FilterQuality::Bilinear, l, map), ..Default::default() };
+                    pm.fill_path(&path, &paint, Default::default(), Transform::identity(), None);
+                    shown = true;
                 }
             }
-            let pts: Vec<Pos2> = c.iter().map(|&p| to_screen(p)).collect();
-            if click.is_some_and(|p| inside(&pts, p)) {
-                picked = Some(label.to_string());
-                self.clicked = Some(label);
-                self.all = false;
+            if !shown {
+                let mid = (q[0] + q[2]) * (SIDE / side / 2.);
+                self.notes.push((mid, if face.is_none() { t("not connected") } else if is_paused { t("standby") } else { t("no picture yet") }));
             }
-            painter.add(egui::Shape::closed_line(pts.clone(), egui::Stroke::new(1.0_f32, Color32::from_gray(90))));
-            outlines.push((pts, label));
+            pm.stroke_path(&path, &plain([90, 94, 106], 1.), &Stroke { width: 2., ..Default::default() }, Transform::identity(), None);
+            outlines.push((path, label));
         }
-        // drawn last so neighbouring faces do not cover the highlights: the clicked face gets a
-        // solid outline, the face turned most toward the viewer a dashed one
-        for (pts, label) in &outlines {
-            if self.all || Some(*label) == self.clicked {
-                painter.add(egui::Shape::closed_line(pts.clone(), egui::Stroke::new(2.5_f32, MARK)));
-            } else if *label == facing_now {
-                let mut ring = pts.clone();
-                ring.push(pts[0]);
-                painter.extend(egui::Shape::dashed_line(&ring, egui::Stroke::new(2.0_f32, MARK), 6.0, 4.0));
+        // drawn last so neighbouring faces do not cover them: the chosen face gets a solid
+        // outline, the face turned most toward the viewer a dashed one
+        for (path, label) in outlines {
+            let chosen = self.all || Some(label) == self.clicked;
+            if chosen || label == front {
+                let dash = if chosen { None } else { StrokeDash::new(vec![12., 8.], 0.) };
+                pm.stroke_path(&path, &plain(MARK, 1.), &Stroke { width: if chosen { 5. } else { 3. }, dash, ..Default::default() }, Transform::identity(), None);
             }
         }
-        // under the square: the side turned most toward the viewer on the left, the chosen side
-        // on the right
-        let chosen = if self.all { Some(crate::i18n::t("All").to_string()) } else { self.clicked.map(crate::faces::face_title) };
-        let (row, _) = ui.allocate_exact_size(Vec2::new(side, 18.0), Sense::hover());
-        let font = egui::FontId::proportional(14.0);
-        let names = ui.painter_at(row);
-        if !self.all && self.clicked == Some(facing_now) {
-            names.text(row.center(), egui::Align2::CENTER_CENTER, format!("{} {}", crate::i18n::t("Facing and selected:"), crate::faces::face_title(facing_now)), font, MARK);
-        } else {
-            names.text(row.left_center(), egui::Align2::LEFT_CENTER, format!("{} {}", crate::i18n::t("Facing:"), crate::faces::face_title(facing_now)), font.clone(), MARK);
-            if let Some(c) = chosen {
-                names.text(row.right_center(), egui::Align2::RIGHT_CENTER, format!("{} {}", crate::i18n::t("Selected:"), c), font, MARK);
-            }
-        }
-        // the face pictures change with every rendered frame
-        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
-        picked
+        Some(pm)
+    }
+
+    /// Screen face under a point of the picture.
+    fn face_at(&self, p: V) -> Option<&'static str> {
+        SCREENS.iter().find(|(_, c)| facing(c, self.yaw, self.pitch) && inside(&c.map(|k| self.place(k, SIDE)), p)).map(|s| s.0)
+    }
+}
+
+impl Editor {
+    /// The cube: a click picks a face, dragging turns it, a double-click resets the view.
+    pub fn draw_cube(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let front = most_facing(self.cube.yaw, self.cube.pitch);
+        let chosen = if self.cube.all { t("All").to_string() } else { self.cube.clicked.map(crate::faces::face_title).unwrap_or_default() };
+        let area = self.cube.area.clone();
+        let notes: Vec<_> = self.cube.notes.iter().map(|(p, text)| div().absolute().left(px(p.x - 50.)).top(px(p.y - 9.)).w(px(100.)).text_center().text_size(px(11.)).text_color(pal::dim()).child(*text)).collect();
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .pb(px(12.))
+            .child(
+                div()
+                    .id("cube")
+                    .relative()
+                    .size(px(SIDE))
+                    .cursor_pointer()
+                    .tooltip(super::look::tip(t("Click a face to edit it; drag to turn the cube; double-click resets the view.")))
+                    .child(gpui::canvas(move |b, _, _| area.set(b), |_, _, _, _| ()).absolute().inset_0())
+                    .children(self.cube.picture.clone().map(|p| img(p).size_full()))
+                    .children(notes)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|e, m: &MouseDownEvent, _, _| {
+                            if m.click_count == 2 {
+                                (e.cube.yaw, e.cube.pitch, e.cube.target) = (YAW, PITCH, None);
+                                return;
+                            }
+                            let (yaw, pitch, from) = (e.cube.yaw, e.cube.pitch, V::from(m.position));
+                            let at = from - V::from(e.cube.area.get().origin);
+                            let g = e.grab(m, move |e, p, _, _| {
+                                let d = V::from(p) - from;
+                                e.cube.yaw = yaw + d.x * 0.01;
+                                e.cube.pitch = (pitch + d.y * 0.01).clamp(-1.5, 1.5);
+                                e.cube.target = None;
+                            });
+                            g.click = Some(std::rc::Rc::new(move |e, _, cx| {
+                                let Some(label) = e.cube.face_at(at) else { return };
+                                match e.faces.iter().position(|f| f.label == label) {
+                                    Some(i) if i != e.cur => e.select_face(i, cx),
+                                    _ => e.cube.show(label),
+                                }
+                            }));
+                        }),
+                    ),
+            )
+            .child(
+                div().flex().justify_between().w_full().px(px(14.)).text_size(px(12.)).text_color(pal::dim()).child(format!("{} {}", t("Facing:"), crate::faces::face_title(front))).child(div().text_color(pal::accent()).child(format!("{} {chosen}", t("Selected:")))),
+            )
+            .into_any_element()
     }
 }
 
@@ -322,9 +349,9 @@ mod tests {
 
     #[test]
     fn hit_test_finds_points_inside_a_quad() {
-        let q = [Pos2::new(0.0, 0.0), Pos2::new(10.0, 0.0), Pos2::new(10.0, 10.0), Pos2::new(0.0, 10.0)];
-        assert!(inside(&q, Pos2::new(5.0, 5.0)));
-        assert!(!inside(&q, Pos2::new(15.0, 5.0)));
+        let q = [v(0.0, 0.0), v(10.0, 0.0), v(10.0, 10.0), v(0.0, 10.0)];
+        assert!(inside(&q, v(5.0, 5.0)));
+        assert!(!inside(&q, v(15.0, 5.0)));
     }
 
     #[test]

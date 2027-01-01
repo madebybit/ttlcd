@@ -1,22 +1,90 @@
-//! Visual editor canvas: selection, move with smart guides, resize/rotate handles, marquee, zoom/pan.
+//! Visual editor canvas: selection, move with smart guides, resize and rotate handles, box
+//! selection, zoom and pan. The geometry is plain functions on widgets; the rest draws it.
 
-use crate::i18n::t as tr;
-use crate::theme::{Theme, Widget};
-use eframe::egui::{self, pos2, vec2, Color32, CursorIcon, Pos2, Rect, Sense, Shape, Stroke, TextureHandle, Ui, Vec2};
+use super::editor::{Editor, Modal};
+use super::look::{self, c, ic, icon, pal};
+use super::props::{new_widget, ADDABLE};
+use crate::i18n::t;
+use crate::theme::{Theme, Widget, WidgetKind};
+use gpui::{prelude::*, *};
+use std::cell::Cell;
+use std::ops::{Add, Mul, Sub};
+use std::rc::Rc;
 
-const ACCENT: Color32 = Color32::from_rgb(41, 170, 255);
-const GUIDE: Color32 = Color32::from_rgb(255, 60, 200);
-const HANDLE_R: f32 = 5.0;
-
-#[derive(Clone)]
-pub enum Drag {
-    Move { start: Pos2, orig: Vec<(u64, f32, f32)> },
-    Resize { id: u64, handle: usize, orig: Widget, start: Pos2 },
-    Rotate { id: u64, center: Pos2, orig: f32, start_ang: f32 },
-    Marquee { start: Pos2, cur: Pos2, base: Vec<u64> },
-    Pan { last: Pos2 },
+/// A point or a distance, in theme pixels or in window pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct V {
+    pub x: f32,
+    pub y: f32,
+}
+pub const fn v(x: f32, y: f32) -> V {
+    V { x, y }
+}
+impl Add for V {
+    type Output = V;
+    fn add(self, o: V) -> V {
+        v(self.x + o.x, self.y + o.y)
+    }
+}
+impl Sub for V {
+    type Output = V;
+    fn sub(self, o: V) -> V {
+        v(self.x - o.x, self.y - o.y)
+    }
+}
+impl Mul<f32> for V {
+    type Output = V;
+    fn mul(self, k: f32) -> V {
+        v(self.x * k, self.y * k)
+    }
+}
+impl V {
+    fn len(self) -> f32 {
+        self.x.hypot(self.y)
+    }
+    fn rot(self, deg: f32) -> V {
+        let (s, c) = deg.to_radians().sin_cos();
+        v(self.x * c - self.y * s, self.x * s + self.y * c)
+    }
+    fn angle(self) -> f32 {
+        self.y.atan2(self.x).to_degrees()
+    }
+    fn px(self) -> Point<Pixels> {
+        point(px(self.x), px(self.y))
+    }
+}
+impl From<Point<Pixels>> for V {
+    fn from(p: Point<Pixels>) -> V {
+        v(p.x.as_f32(), p.y.as_f32())
+    }
 }
 
+/// An upright box: left, top, right, bottom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Area(f32, f32, f32, f32);
+impl Area {
+    fn around(pts: &[V]) -> Area {
+        pts.iter().fold(Area(f32::MAX, f32::MAX, f32::MIN, f32::MIN), |a, p| Area(a.0.min(p.x), a.1.min(p.y), a.2.max(p.x), a.3.max(p.y)))
+    }
+    fn union(self, o: Area) -> Area {
+        Area(self.0.min(o.0), self.1.min(o.1), self.2.max(o.2), self.3.max(o.3))
+    }
+    fn touches(self, o: Area) -> bool {
+        self.0 <= o.2 && o.0 <= self.2 && self.1 <= o.3 && o.1 <= self.3
+    }
+    /// Edges and middle on each axis.
+    fn xs(self) -> [f32; 3] {
+        [self.0, (self.0 + self.2) / 2., self.2]
+    }
+    fn ys(self) -> [f32; 3] {
+        [self.1, (self.1 + self.3) / 2., self.3]
+    }
+    fn px(self) -> Bounds<Pixels> {
+        Bounds::from_corners(v(self.0, self.1).px(), v(self.2, self.3).px())
+    }
+}
+
+#[derive(Clone, Copy)]
 pub enum Action {
     Front,
     Back,
@@ -26,360 +94,737 @@ pub enum Action {
     Delete,
     Lock,
     Copy,
-    Paste(Pos2),
+    Paste(V),
+    Nudge(V),
 }
 
 pub struct Canvas {
-    pub drag: Option<Drag>,
     pub zoom: f32,
-    pub pan: Vec2,
+    pub pan: V,
     pub grid: bool,
     pub snap: bool,
     pub guides_on: bool,
+    /// Pointer position in theme pixels.
+    pub hover: Option<V>,
+    /// Guide lines shown while moving: vertical?, position.
     guides: Vec<(bool, f32)>,
-    pub hover: Option<Pos2>,
+    /// Box selection in progress, in window pixels.
+    marquee: Option<(V, V)>,
+    /// Shows position and size next to the widget being dragged.
+    measuring: bool,
+    over: Option<u64>,
+    cursor: CursorStyle,
+    area: Rc<Cell<Bounds<Pixels>>>,
 }
-
 impl Default for Canvas {
     fn default() -> Self {
-        Self { drag: None, zoom: 1.0, pan: Vec2::ZERO, grid: false, snap: true, guides_on: true, guides: vec![], hover: None }
+        Self { zoom: 1., pan: V::default(), grid: false, snap: true, guides_on: true, hover: None, guides: vec![], marquee: None, measuring: false, over: None, cursor: CursorStyle::Arrow, area: Default::default() }
     }
 }
 
-fn rot(v: Vec2, deg: f32) -> Vec2 {
-    let (s, c) = deg.to_radians().sin_cos();
-    vec2(v.x * c - v.y * s, v.x * s + v.y * c)
+/// Where theme pixels land in the window.
+#[derive(Clone, Copy)]
+struct View {
+    at: V,
+    k: f32,
 }
-fn center(w: &Widget) -> Pos2 {
-    pos2(w.x + w.w / 2.0, w.y + w.h / 2.0)
+impl View {
+    fn out(self, p: V) -> V {
+        self.at + p * self.k
+    }
+    fn into(self, p: V) -> V {
+        (p - self.at) * (1. / self.k)
+    }
 }
-fn local(w: &Widget, p: Pos2) -> Vec2 {
-    rot(p - center(w), -w.rotation)
+
+const HANDLE: f32 = 5.;
+const HANDLES: [(f32, f32); 8] = [(-1., -1.), (0., -1.), (1., -1.), (1., 0.), (1., 1.), (0., 1.), (-1., 1.), (-1., 0.)];
+
+fn center(w: &Widget) -> V {
+    v(w.x + w.w / 2., w.y + w.h / 2.)
 }
-fn contains(w: &Widget, p: Pos2) -> bool {
-    let l = local(w, p);
-    l.x.abs() <= w.w / 2.0 && l.y.abs() <= w.h / 2.0
+fn contains(w: &Widget, p: V) -> bool {
+    let l = (p - center(w)).rot(-w.rotation);
+    l.x.abs() <= w.w / 2. && l.y.abs() <= w.h / 2.
 }
-fn corners(w: &Widget) -> [Pos2; 4] {
-    let c = center(w);
-    let (hw, hh) = (w.w / 2.0, w.h / 2.0);
-    [vec2(-hw, -hh), vec2(hw, -hh), vec2(hw, hh), vec2(-hw, hh)].map(|v| c + rot(v, w.rotation))
-}
-fn aabb(w: &Widget) -> Rect {
-    Rect::from_points(&corners(w))
-}
-const HANDLES: [(f32, f32); 8] = [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (-1.0, 1.0), (-1.0, 0.0)];
-fn handle_pos(w: &Widget, i: usize) -> Pos2 {
+fn handle_pos(w: &Widget, i: usize) -> V {
     let (hx, hy) = HANDLES[i];
-    center(w) + rot(vec2(hx * w.w / 2.0, hy * w.h / 2.0), w.rotation)
+    center(w) + v(hx * w.w / 2., hy * w.h / 2.).rot(w.rotation)
 }
-fn rot_handle(w: &Widget, s: f32) -> Pos2 {
-    center(w) + rot(vec2(0.0, -w.h / 2.0 - 26.0 / s), w.rotation)
+fn corners(w: &Widget) -> [V; 4] {
+    [0, 2, 4, 6].map(|i| handle_pos(w, i))
 }
-fn handle_cursor(i: usize, deg: f32) -> CursorIcon {
-    let a = ((match i { 0 | 4 => 45.0, 1 | 5 => 90.0, 2 | 6 => 135.0, _ => 0.0 }) + deg).rem_euclid(180.0);
-    match ((a + 22.5) / 45.0) as i32 % 4 {
-        0 => CursorIcon::ResizeHorizontal,
-        1 => CursorIcon::ResizeNwSe,
-        2 => CursorIcon::ResizeVertical,
-        _ => CursorIcon::ResizeNeSw,
+fn aabb(w: &Widget) -> Area {
+    Area::around(&corners(w))
+}
+/// The round handle, a fixed distance above the widget whatever the zoom `k`.
+fn rot_handle(w: &Widget, k: f32) -> V {
+    center(w) + v(0., -w.h / 2. - 26. / k).rot(w.rotation)
+}
+fn handle_cursor(i: usize, deg: f32) -> CursorStyle {
+    let a = [45., 90., 135., 0.][i % 4] + deg;
+    match ((a.rem_euclid(180.) + 22.5) / 45.) as i32 % 4 {
+        0 => CursorStyle::ResizeLeftRight,
+        1 => CursorStyle::ResizeUpLeftDownRight,
+        2 => CursorStyle::ResizeUpDown,
+        _ => CursorStyle::ResizeUpRightDownLeft,
     }
 }
+/// Topmost widget at `p` that can be picked.
+fn hit(t: &Theme, p: V) -> Option<u64> {
+    t.widgets.iter().rev().find(|w| w.visible && !w.locked && contains(w, p)).map(|w| w.id)
+}
 
-pub struct Out {
-    pub changed: bool,
-    pub action: Option<Action>,
-    pub drop_at: Option<Pos2>,
+/// Smallest offset that lines one of `edges` up with one of `targets` within `thr`.
+fn best(edges: &[f32], targets: &[f32], thr: f32) -> Option<(f32, f32)> {
+    let all = edges.iter().flat_map(|e| targets.iter().map(move |t| (t - e, *t)));
+    all.filter(|(d, _)| d.abs() <= thr).min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()))
+}
+
+/// Settings of a move: grid size (0 = off) and reach of the smart guides (none = off).
+struct Snap {
+    grid: f32,
+    guides: Option<f32>,
+}
+
+/// Corrects the move `d` of the widgets at `orig` so they stick to other widgets, to the
+/// screen's edges and middle, or to the grid. Also returns the guide lines to show.
+fn snap_move(t: &Theme, orig: &[(u64, f32, f32)], mut d: V, s: &Snap) -> (V, Vec<(bool, f32)>) {
+    let mut lines = vec![];
+    let moving = |id: u64| orig.iter().find(|o| o.0 == id);
+    let Some(bb) = t.widgets.iter().filter_map(|w| moving(w.id).map(|o| aabb(&Widget { x: o.1, y: o.2, ..w.clone() }))).reduce(Area::union) else { return (d, lines) };
+    let (mut sx, mut sy) = (false, false);
+    if let Some(thr) = s.guides {
+        let screen = Area(0., 0., t.width as f32, t.height as f32);
+        let boxes: Vec<Area> = t.widgets.iter().filter(|w| w.visible && moving(w.id).is_none()).map(aabb).chain([screen]).collect();
+        let (tx, ty): (Vec<f32>, Vec<f32>) = (boxes.iter().flat_map(|b| b.xs()).collect(), boxes.iter().flat_map(|b| b.ys()).collect());
+        if let Some((off, at)) = best(&bb.xs().map(|x| x + d.x), &tx, thr) {
+            d.x += off;
+            lines.push((true, at));
+            sx = true;
+        }
+        if let Some((off, at)) = best(&bb.ys().map(|y| y + d.y), &ty, thr) {
+            d.y += off;
+            lines.push((false, at));
+            sy = true;
+        }
+    }
+    if s.grid >= 2. {
+        if !sx {
+            d.x = ((bb.0 + d.x) / s.grid).round() * s.grid - bb.0;
+        }
+        if !sy {
+            d.y = ((bb.1 + d.y) / s.grid).round() * s.grid - bb.1;
+        }
+    }
+    (d, lines)
+}
+
+/// `orig` after its handle `i` was dragged by `d`; the opposite side stays in place.
+fn resized(orig: &Widget, i: usize, d: V, keep_ratio: bool, grid: f32) -> Widget {
+    let d = d.rot(-orig.rotation);
+    let (hx, hy) = HANDLES[i];
+    let (mut l, mut r, mut t, mut b) = (-orig.w / 2., orig.w / 2., -orig.h / 2., orig.h / 2.);
+    if hx < 0. {
+        l += d.x
+    } else if hx > 0. {
+        r += d.x
+    }
+    if hy < 0. {
+        t += d.y
+    } else if hy > 0. {
+        b += d.y
+    }
+    if keep_ratio && hx != 0. && hy != 0. {
+        let ratio = orig.w / orig.h.max(1.);
+        let (nw, nh) = (r - l, b - t);
+        if nw / ratio > nh {
+            let h = nw / ratio;
+            if hy < 0. { t = b - h } else { b = t + h }
+        } else {
+            let w = nh * ratio;
+            if hx < 0. { l = r - w } else { r = l + w }
+        }
+    }
+    if grid >= 2. && orig.rotation.abs() < 0.01 {
+        let o = center(orig);
+        let g = |x: f32, o: f32| ((x + o) / grid).round() * grid - o;
+        if hx < 0. {
+            l = g(l, o.x)
+        } else if hx > 0. {
+            r = g(r, o.x)
+        }
+        if hy < 0. {
+            t = g(t, o.y)
+        } else if hy > 0. {
+            b = g(b, o.y)
+        }
+    }
+    let c = center(orig) + v((l + r) / 2., (t + b) / 2.).rot(orig.rotation);
+    let (w, h) = ((r - l).max(4.).round(), (b - t).max(4.).round());
+    Widget { w, h, x: (c.x - w / 2.).round(), y: (c.y - h / 2.).round(), ..orig.clone() }
 }
 
 impl Canvas {
-    pub fn ui(&mut self, ui: &mut Ui, tex: Option<&TextureHandle>, t: &mut Theme, sel: &mut Vec<u64>, grid: f32) -> Out {
-        let mut out = Out { changed: false, action: None, drop_at: None };
-        let avail = ui.available_rect_before_wrap();
-        let (cw, chh) = (t.width as f32, t.height as f32);
-        let fit = ((avail.width() - 40.0) / cw).min((avail.height() - 40.0) / chh).max(0.05);
-        let s = fit * self.zoom;
-        let cr = Rect::from_center_size(avail.center() + self.pan, vec2(cw * s, chh * s));
-        let resp = ui.allocate_rect(avail, Sense::click_and_drag());
-        let painter = ui.painter_at(avail);
-        let to_s = |p: Pos2| cr.min + p.to_vec2() * s;
-        let to_c = |p: Pos2| pos2((p.x - cr.min.x) / s, (p.y - cr.min.y) / s);
-
-        // zoom (ctrl + wheel) around the pointer
-        if resp.hovered() {
-            let (scroll, ctrl) = ui.input(|i| (i.raw_scroll_delta.y, i.modifiers.command));
-            if ctrl && scroll != 0.0 {
-                let old = self.zoom;
-                self.zoom = (self.zoom * (1.0 + scroll * 0.0015)).clamp(0.25, 8.0);
-                if let Some(p) = resp.hover_pos() {
-                    let k = self.zoom / old;
-                    let c = avail.center() + self.pan;
-                    self.pan += (p - c) * (1.0 - k);
-                }
-            }
+    pub fn fit(&mut self) {
+        self.zoom = 1.;
+        self.pan = V::default();
+    }
+    /// Window pixels per theme pixel with the whole screen showing, and the screen's middle.
+    fn frame(&self, t: &Theme) -> (f32, V) {
+        let a = self.area.get();
+        // room for the bars that float over the canvas
+        let (top, bottom) = (68., 92.);
+        let (w, h) = (a.size.width.as_f32() - 56., a.size.height.as_f32() - top - bottom);
+        let k = (w / t.width as f32).min(h / t.height as f32).max(0.05);
+        (k, V::from(a.center()) + v(0., (top - bottom) / 2.))
+    }
+    fn view(&self, t: &Theme) -> View {
+        let (fit, mid) = self.frame(t);
+        let k = fit * self.zoom;
+        View { at: mid + self.pan - v(t.width as f32, t.height as f32) * (k / 2.), k }
+    }
+    fn zoom_by(&mut self, t: &Theme, by: f32, at: Option<V>) {
+        let old = self.zoom;
+        self.zoom = (old * by).clamp(0.25, 8.);
+        if let Some(p) = at {
+            let mid = self.frame(t).1 + self.pan;
+            self.pan = self.pan + (p - mid) * (1. - self.zoom / old);
         }
-
-        // background
-        painter.rect_filled(avail, 0.0, Color32::from_gray(22));
-        painter.rect_filled(cr.expand(1.0), 2.0, Color32::from_gray(8));
-        if let Some(tex) = tex {
-            painter.image(tex.id(), cr, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-        }
-        if self.grid && grid >= 2.0 {
-            let st = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 18));
-            let mut x = grid;
-            while x < cw {
-                painter.line_segment([to_s(pos2(x, 0.0)), to_s(pos2(x, chh))], st);
-                x += grid;
-            }
-            let mut y = grid;
-            while y < chh {
-                painter.line_segment([to_s(pos2(0.0, y)), to_s(pos2(cw, y))], st);
-                y += grid;
-            }
-        }
-        painter.rect_stroke(cr, 0.0, Stroke::new(1.0_f32, Color32::from_gray(70)));
-
-        let pointer = resp.hover_pos().or(resp.interact_pointer_pos());
-        self.hover = pointer.map(to_c);
-        let shift = ui.input(|i| i.modifiers.shift);
-        let single = if sel.len() == 1 { t.get(sel[0]).filter(|w| !w.locked).cloned() } else { None };
-
-        // cursor feedback
-        if self.drag.is_none() {
-            if let (Some(p), Some(w)) = (pointer, &single) {
-                if p.distance(to_s(rot_handle(w, s))) <= HANDLE_R + 3.0 {
-                    ui.ctx().set_cursor_icon(CursorIcon::Alias);
-                } else if let Some(i) = (0..8).find(|&i| p.distance(to_s(handle_pos(w, i))) <= HANDLE_R + 3.0) {
-                    ui.ctx().set_cursor_icon(handle_cursor(i, w.rotation));
-                } else if contains(w, to_c(p)) {
-                    ui.ctx().set_cursor_icon(CursorIcon::Move);
-                }
-            }
-        }
-
-        // press: decide what we are dragging
-        let middle = ui.input(|i| i.pointer.middle_down());
-        if resp.drag_started() {
-            let p = resp.interact_pointer_pos().unwrap_or_default();
-            let pc = to_c(p);
-            self.drag = if middle {
-                Some(Drag::Pan { last: p })
-            } else if let Some(w) = single.as_ref().filter(|w| p.distance(to_s(rot_handle(w, s))) <= HANDLE_R + 3.0) {
-                let c = to_s(center(w));
-                Some(Drag::Rotate { id: w.id, center: c, orig: w.rotation, start_ang: (p - c).angle().to_degrees() })
-            } else if let Some((w, i)) = single.as_ref().and_then(|w| (0..8).find(|&i| p.distance(to_s(handle_pos(w, i))) <= HANDLE_R + 3.0).map(|i| (w, i))) {
-                Some(Drag::Resize { id: w.id, handle: i, orig: w.clone(), start: pc })
-            } else if let Some(hit) = t.widgets.iter().rev().find(|w| w.visible && !w.locked && contains(w, pc)).map(|w| w.id) {
-                if !sel.contains(&hit) {
-                    if !shift {
-                        sel.clear();
-                    }
-                    sel.push(hit);
-                }
-                let orig = t.widgets.iter().filter(|w| sel.contains(&w.id) && !w.locked).map(|w| (w.id, w.x, w.y)).collect();
-                Some(Drag::Move { start: pc, orig })
-            } else {
-                let base = if shift { sel.clone() } else { vec![] };
-                Some(Drag::Marquee { start: p, cur: p, base })
-            };
-        }
-
-        // click without drag: select / deselect
-        if resp.clicked() {
-            if let Some(p) = resp.interact_pointer_pos() {
-                let pc = to_c(p);
-                match t.widgets.iter().rev().find(|w| w.visible && !w.locked && contains(w, pc)).map(|w| w.id) {
-                    Some(id) if shift => {
-                        if let Some(i) = sel.iter().position(|&x| x == id) { sel.remove(i); } else { sel.push(id); }
-                    }
-                    Some(id) => *sel = vec![id],
-                    None if !shift => sel.clear(),
-                    None => {}
-                }
-            }
-        }
-
-        // dragging
-        self.guides.clear();
-        if resp.dragged() {
-            let p = resp.interact_pointer_pos().unwrap_or_default();
-            let pc = to_c(p);
-            let thr = 6.0 / s;
-            match self.drag.clone() {
-                Some(Drag::Pan { last }) => {
-                    self.pan += p - last;
-                    self.drag = Some(Drag::Pan { last: p });
-                }
-                Some(Drag::Move { start, orig }) => {
-                    let mut d = pc - start;
-                    // bounding box of the moving set at the original position
-                    let moving: Vec<Widget> = orig.iter().filter_map(|(id, x, y)| t.get(*id).map(|w| Widget { x: *x, y: *y, ..w.clone() })).collect();
-                    if let Some(bb) = moving.iter().map(aabb).reduce(|a, b| a.union(b)) {
-                        let ids: Vec<u64> = orig.iter().map(|o| o.0).collect();
-                        let others: Vec<Rect> = t.widgets.iter().filter(|w| w.visible && !ids.contains(&w.id)).map(aabb).collect();
-                        let mut tx = vec![0.0, cw / 2.0, cw];
-                        let mut ty = vec![0.0, chh / 2.0, chh];
-                        for r in &others {
-                            tx.extend([r.left(), r.center().x, r.right()]);
-                            ty.extend([r.top(), r.center().y, r.bottom()]);
-                        }
-                        let mut snapped = (false, false);
-                        if self.guides_on && !ui.input(|i| i.modifiers.alt) {
-                            let b = bb.translate(d);
-                            if let Some((off, at)) = best(&[b.left(), b.center().x, b.right()], &tx, thr) {
-                                d.x += off;
-                                self.guides.push((true, at));
-                                snapped.0 = true;
-                            }
-                            if let Some((off, at)) = best(&[b.top(), b.center().y, b.bottom()], &ty, thr) {
-                                d.y += off;
-                                self.guides.push((false, at));
-                                snapped.1 = true;
-                            }
-                        }
-                        if self.snap && grid >= 2.0 {
-                            if !snapped.0 { d.x = ((bb.left() + d.x) / grid).round() * grid - bb.left(); }
-                            if !snapped.1 { d.y = ((bb.top() + d.y) / grid).round() * grid - bb.top(); }
-                        }
-                    }
-                    for (id, x, y) in &orig {
-                        if let Some(w) = t.get_mut(*id) {
-                            w.x = (x + d.x).round();
-                            w.y = (y + d.y).round();
-                        }
-                    }
-                    out.changed = true;
-                }
-                Some(Drag::Resize { id, handle, orig, start }) => {
-                    let dl = rot(pc - start, -orig.rotation);
-                    let (hx, hy) = HANDLES[handle];
-                    let (mut l, mut r, mut tp, mut b) = (-orig.w / 2.0, orig.w / 2.0, -orig.h / 2.0, orig.h / 2.0);
-                    if hx < 0.0 { l += dl.x }
-                    if hx > 0.0 { r += dl.x }
-                    if hy < 0.0 { tp += dl.y }
-                    if hy > 0.0 { b += dl.y }
-                    if shift && hx != 0.0 && hy != 0.0 {
-                        // keep aspect ratio
-                        let ar = orig.w / orig.h.max(1.0);
-                        let (nw, nh) = (r - l, b - tp);
-                        if nw / ar > nh { let h2 = nw / ar; if hy < 0.0 { tp = b - h2 } else { b = tp + h2 } } else { let w2 = nh * ar; if hx < 0.0 { l = r - w2 } else { r = l + w2 } }
-                    }
-                    if self.snap && grid >= 2.0 && orig.rotation.abs() < 0.01 {
-                        let (ox, oy) = (orig.x + orig.w / 2.0, orig.y + orig.h / 2.0);
-                        let g = |v: f32, o: f32| ((v + o) / grid).round() * grid - o;
-                        if hx < 0.0 { l = g(l, ox) }
-                        if hx > 0.0 { r = g(r, ox) }
-                        if hy < 0.0 { tp = g(tp, oy) }
-                        if hy > 0.0 { b = g(b, oy) }
-                    }
-                    let (nw, nh) = ((r - l).max(4.0), (b - tp).max(4.0));
-                    let c = center(&orig) + rot(vec2((l + r) / 2.0, (tp + b) / 2.0), orig.rotation);
-                    if let Some(w) = t.get_mut(id) {
-                        w.w = nw.round();
-                        w.h = nh.round();
-                        w.x = (c.x - w.w / 2.0).round();
-                        w.y = (c.y - w.h / 2.0).round();
-                    }
-                    out.changed = true;
-                }
-                Some(Drag::Rotate { id, center: c, orig, start_ang }) => {
-                    let mut a = orig + (p - c).angle().to_degrees() - start_ang;
-                    if shift { a = (a / 15.0).round() * 15.0 }
-                    a = (a + 180.0).rem_euclid(360.0) - 180.0;
-                    if let Some(w) = t.get_mut(id) {
-                        w.rotation = (a * 10.0).round() / 10.0;
-                    }
-                    out.changed = true;
-                }
-                Some(Drag::Marquee { start, base, .. }) => {
-                    let r = Rect::from_two_pos(to_c(start), pc);
-                    *sel = base.clone();
-                    for w in t.widgets.iter().filter(|w| w.visible && !w.locked && r.intersects(aabb(w))) {
-                        if !sel.contains(&w.id) { sel.push(w.id); }
-                    }
-                    self.drag = Some(Drag::Marquee { start, cur: p, base });
-                }
-                None => {}
-            }
-        }
-        if resp.drag_stopped() {
-            self.drag = None;
-        }
-
-        // overlays: outlines, selection, handles
-        let hover_id = if self.drag.is_none() { pointer.map(to_c).and_then(|pc| t.widgets.iter().rev().find(|w| w.visible && contains(w, pc)).map(|w| w.id)) } else { None };
-        for w in t.widgets.iter().filter(|w| w.visible) {
-            let selected = sel.contains(&w.id);
-            if selected || Some(w.id) == hover_id {
-                let pts: Vec<Pos2> = corners(w).iter().map(|&c| to_s(c)).collect();
-                let col = if selected { ACCENT } else { Color32::from_rgba_unmultiplied(41, 170, 255, 110) };
-                painter.add(Shape::closed_line(pts, Stroke::new(if selected { 1.5_f32 } else { 1.0 }, col)));
-                if w.locked && selected {
-                    painter.text(to_s(corners(w)[0]) + vec2(2.0, -2.0), egui::Align2::LEFT_BOTTOM, "🔒", egui::FontId::proportional(12.0), ACCENT);
-                }
-            }
-        }
-        if let Some(w) = &single {
-            let rh = to_s(rot_handle(w, s));
-            painter.line_segment([to_s(center(w) + rot(vec2(0.0, -w.h / 2.0), w.rotation)), rh], Stroke::new(1.0_f32, ACCENT));
-            painter.circle(rh, HANDLE_R, Color32::WHITE, Stroke::new(1.5_f32, ACCENT));
-            for i in 0..8 {
-                let hp = to_s(handle_pos(w, i));
-                painter.rect(Rect::from_center_size(hp, vec2(HANDLE_R * 2.0, HANDLE_R * 2.0)), 1.0, Color32::WHITE, Stroke::new(1.5_f32, ACCENT));
-            }
-            if self.drag.is_some() {
-                painter.text(to_s(pos2(w.x, w.y + w.h)) + vec2(0.0, 6.0), egui::Align2::LEFT_TOP, format!("{:.0},{:.0}  {:.0}×{:.0}  {:.0}°", w.x, w.y, w.w, w.h, w.rotation), egui::FontId::monospace(11.0), Color32::WHITE);
-            }
-        }
-        for (vertical, at) in &self.guides {
-            let st = Stroke::new(1.0_f32, GUIDE);
-            if *vertical {
-                painter.line_segment([to_s(pos2(*at, -2000.0)).max(avail.min), to_s(pos2(*at, 4000.0)).min(avail.max)], st);
-            } else {
-                painter.line_segment([to_s(pos2(-2000.0, *at)).max(avail.min), to_s(pos2(4000.0, *at)).min(avail.max)], st);
-            }
-        }
-        if let Some(Drag::Marquee { start, cur, .. }) = &self.drag {
-            let r = Rect::from_two_pos(*start, *cur);
-            painter.rect(r, 0.0, Color32::from_rgba_unmultiplied(41, 170, 255, 30), Stroke::new(1.0_f32, ACCENT));
-        }
-
-        // right-click menu
-        let at = pointer.map(to_c).unwrap_or(pos2(cw / 2.0, chh / 2.0));
-        resp.context_menu(|ui| {
-            if !sel.is_empty() {
-                if ui.button(tr("⬆ Bring to front")).clicked() { out.action = Some(Action::Front); ui.close_menu(); }
-                if ui.button(tr("↑ Bring forward")).clicked() { out.action = Some(Action::Forward); ui.close_menu(); }
-                if ui.button(tr("↓ Send backward")).clicked() { out.action = Some(Action::Backward); ui.close_menu(); }
-                if ui.button(tr("⬇ Send to back")).clicked() { out.action = Some(Action::Back); ui.close_menu(); }
-                ui.separator();
-                if ui.button(tr("🗐 Duplicate  (Ctrl+D)")).clicked() { out.action = Some(Action::Duplicate); ui.close_menu(); }
-                if ui.button(tr("📋 Copy  (Ctrl+C)")).clicked() { out.action = Some(Action::Copy); ui.close_menu(); }
-                if ui.button(tr("🔒 Lock/unlock")).clicked() { out.action = Some(Action::Lock); ui.close_menu(); }
-                if ui.button(tr("🗑 Delete  (Del)")).clicked() { out.action = Some(Action::Delete); ui.close_menu(); }
-            }
-            if ui.button(tr("📥 Paste here  (Ctrl+V)")).clicked() { out.action = Some(Action::Paste(at)); ui.close_menu(); }
-        });
-
-        // files dropped on the canvas
-        if ui.input(|i| !i.raw.dropped_files.is_empty()) {
-            out.drop_at = Some(pointer.filter(|p| cr.contains(*p)).map(to_c).unwrap_or(pos2(cw / 2.0, chh / 2.0)));
-        }
-        out
     }
 }
 
-/// Smallest offset that aligns one of `edges` to one of `targets` within `thr`.
-fn best(edges: &[f32], targets: &[f32], thr: f32) -> Option<(f32, f32)> {
-    let mut b: Option<(f32, f32)> = None;
-    for &e in edges {
-        for &t in targets {
-            let d = t - e;
-            if d.abs() <= thr && b.map_or(true, |(bd, _)| d.abs() < bd.abs()) {
-                b = Some((d, t));
+enum Spot {
+    Rotate,
+    Handle(usize),
+    Inside,
+}
+fn spot(w: &Widget, view: View, p: V) -> Option<Spot> {
+    let near = |q: V| (view.out(q) - p).len() <= HANDLE + 3.;
+    if near(rot_handle(w, view.k)) {
+        return Some(Spot::Rotate);
+    }
+    if let Some(i) = (0..8).find(|&i| near(handle_pos(w, i))) {
+        return Some(Spot::Handle(i));
+    }
+    contains(w, view.into(p)).then_some(Spot::Inside)
+}
+
+impl Editor {
+    /// The only selected widget, when it may be changed.
+    fn single(&self) -> Option<&Widget> {
+        if let [id] = self.sel[..] { self.theme.get(id).filter(|w| !w.locked && w.visible) } else { None }
+    }
+    fn end_drag(&mut self) {
+        self.canvas.guides.clear();
+        self.canvas.marquee = None;
+        self.canvas.measuring = false;
+    }
+
+    fn canvas_down(&mut self, m: &MouseDownEvent, cx: &mut Context<Self>) {
+        self.close_popup(cx);
+        let view = self.canvas.view(&self.theme);
+        let p = V::from(m.position);
+        let pc = view.into(p);
+        let shift = m.modifiers.shift;
+        let grid = if self.canvas.snap { self.s.snap_grid } else { 0. };
+        let end = |e: &mut Editor, _: &mut Window, _: &mut Context<Editor>| e.end_drag();
+        if m.button == MouseButton::Middle {
+            let from = self.canvas.pan;
+            self.grab(m, move |e, q, _, cx| {
+                e.canvas.pan = from + (V::from(q) - p);
+                cx.notify();
+            });
+            return;
+        }
+        match self.single().cloned().and_then(|w| Some((spot(&w, view, p)?, w))) {
+            Some((Spot::Rotate, w)) => {
+                let (mid, id) = (view.out(center(&w)), w.id);
+                let g = self.grab(m, move |e, q, mods, cx| {
+                    let mut a = w.rotation + (V::from(q) - mid).angle() - (p - mid).angle();
+                    if mods.shift {
+                        a = (a / 15.).round() * 15.
+                    }
+                    a = (a + 180.).rem_euclid(360.) - 180.;
+                    e.canvas.measuring = true;
+                    e.edit_widget(id, cx, |w| w.rotation = (a * 10.).round() / 10.);
+                });
+                g.done = Some(Rc::new(end));
+                return;
             }
+            Some((Spot::Handle(i), w)) => {
+                let g = self.grab(m, move |e, q, mods, cx| {
+                    let d = e.canvas.view(&e.theme).into(V::from(q)) - pc;
+                    let n = resized(&w, i, d, mods.shift, grid);
+                    e.canvas.measuring = true;
+                    e.edit_widget(w.id, cx, |w| (w.x, w.y, w.w, w.h) = (n.x, n.y, n.w, n.h));
+                });
+                g.done = Some(Rc::new(end));
+                return;
+            }
+            _ => {}
+        }
+        if let Some(id) = hit(&self.theme, pc) {
+            let was = self.sel.clone();
+            if !was.contains(&id) {
+                let mut sel = if shift { was.clone() } else { vec![] };
+                sel.push(id);
+                self.select(sel);
+            }
+            let orig: Vec<(u64, f32, f32)> = self.theme.widgets.iter().filter(|w| self.sel.contains(&w.id) && !w.locked).map(|w| (w.id, w.x, w.y)).collect();
+            let g = self.grab(m, move |e, q, mods, cx| {
+                let view = e.canvas.view(&e.theme);
+                let s = Snap { grid, guides: (e.canvas.guides_on && !mods.alt).then_some(6. / view.k) };
+                let (d, lines) = snap_move(&e.theme, &orig, view.into(V::from(q)) - pc, &s);
+                e.canvas.guides = lines;
+                e.canvas.measuring = true;
+                e.edit(cx, |t| {
+                    for (id, x, y) in &orig {
+                        if let Some(w) = t.get_mut(*id) {
+                            (w.x, w.y) = ((x + d.x).round(), (y + d.y).round());
+                        }
+                    }
+                });
+            });
+            g.done = Some(Rc::new(end));
+            // a plain click picks only this one, and Shift+click takes it out again
+            g.click = Some(Rc::new(move |e, _, _| {
+                let mut sel = if shift { e.sel.clone() } else { vec![id] };
+                if shift && was.contains(&id) {
+                    sel.retain(|x| *x != id);
+                }
+                e.select(sel);
+            }));
+        } else {
+            let base = if shift { self.sel.clone() } else { vec![] };
+            self.select(base.clone());
+            let g = self.grab(m, move |e, q, _, cx| {
+                let (view, q) = (e.canvas.view(&e.theme), V::from(q));
+                let r = Area::around(&[view.into(p), view.into(q)]);
+                let mut sel = base.clone();
+                sel.extend(e.theme.widgets.iter().filter(|w| w.visible && !w.locked && !base.contains(&w.id) && r.touches(aabb(w))).map(|w| w.id));
+                e.select(sel);
+                e.canvas.marquee = Some((p, q));
+                cx.notify();
+            });
+            g.done = Some(Rc::new(end));
+        }
+        cx.notify();
+    }
+
+    fn canvas_hover(&mut self, p: V, cx: &mut Context<Self>) {
+        let view = self.canvas.view(&self.theme);
+        let pc = view.into(p);
+        self.canvas.hover = Some(pc);
+        let over = self.theme.widgets.iter().rev().find(|w| w.visible && contains(w, pc)).map(|w| w.id);
+        let cursor = match self.single().and_then(|w| Some((spot(w, view, p)?, w.rotation))) {
+            Some((Spot::Rotate, _)) => CursorStyle::PointingHand,
+            Some((Spot::Handle(i), a)) => handle_cursor(i, a),
+            Some((Spot::Inside, _)) => CursorStyle::OpenHand,
+            None => CursorStyle::Arrow,
+        };
+        if (over, cursor) != (self.canvas.over, self.canvas.cursor) {
+            (self.canvas.over, self.canvas.cursor) = (over, cursor);
+            self.redraw(&[super::Side::Canvas], cx);
         }
     }
-    b
+
+    pub fn draw_canvas(&mut self, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let view = self.canvas.view(&self.theme);
+        let (area, me) = (self.canvas.area.clone(), cx.entity());
+        let scene = self.scene();
+        let narrow = self.canvas.area.get().size.width < px(700.);
+        let tag = self.canvas.measuring.then(|| self.single()).flatten().map(|w| {
+            let b = aabb(w);
+            let at = view.out(v(b.0, b.3)) - V::from(self.canvas.area.get().origin) + v(0., 12.);
+            div().absolute().left(px(at.x)).top(px(at.y)).px(px(9.)).py(px(4.)).rounded(px(8.)).bg(c(0x000000cc)).text_size(px(11.5)).whitespace_nowrap().child(format!("{:.0}, {:.0}   {:.0} × {:.0}   {:.0}°", w.x, w.y, w.w, w.h, w.rotation))
+        });
+        let menu = self.is_open("canvas").then(|| self.canvas_menu(cx));
+        let down = cx.listener(|e, m: &MouseDownEvent, _, cx| e.canvas_down(m, cx));
+        let middle = cx.listener(|e, m: &MouseDownEvent, _, cx| e.canvas_down(m, cx));
+        look::card()
+            .relative()
+            .size_full()
+            .bg(c(0x0b0d12ff))
+            .child(
+                div()
+                    .id("canvas")
+                    .absolute()
+                    .inset_0()
+                    .cursor(self.canvas.cursor)
+                    .child(
+                        canvas(
+                            move |b, _, cx| {
+                                // the first layout, and every change of size, move the picture
+                                if area.replace(b) != b {
+                                    let me = me.clone();
+                                    cx.defer(move |cx| me.update(cx, |_, cx| cx.notify()));
+                                }
+                            },
+                            move |b, _, w, _| w.with_content_mask(Some(ContentMask { bounds: b }), |w| scene.paint(view, b, w)),
+                        )
+                        .size_full(),
+                    )
+                    .on_mouse_down(MouseButton::Left, down)
+                    .on_mouse_down(MouseButton::Middle, middle)
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|e, m: &MouseDownEvent, _, cx| {
+                            let pc = e.canvas.view(&e.theme).into(V::from(m.position));
+                            e.canvas.hover = Some(pc);
+                            if let Some(id) = hit(&e.theme, pc).filter(|id| !e.sel.contains(id)) {
+                                e.select(vec![id]);
+                            }
+                            e.popup_closed = None;
+                            e.popup = Some(super::controls::Popup { id: "canvas".into(), at: m.position });
+                            cx.notify();
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(|e, m: &MouseMoveEvent, _, cx| e.canvas_hover(V::from(m.position), cx)))
+                    .on_hover(cx.listener(|e, over: &bool, _, cx| {
+                        if !over {
+                            e.canvas.hover = None;
+                            e.canvas.over = None;
+                            e.redraw(&[super::Side::Canvas], cx);
+                        }
+                    }))
+                    .on_scroll(cx.listener(|e, s: &ScrollEvent, _, cx| {
+                        let d = s.delta.pixel_delta(px(40.));
+                        if s.modifiers.control || s.modifiers.platform {
+                            e.canvas.zoom_by(&e.theme, 1.0015f32.powf(d.y.as_f32() * 2.), Some(V::from(s.position)));
+                        } else if e.canvas.zoom > 1.01 {
+                            e.canvas.pan = e.canvas.pan + V::from(d);
+                        }
+                        e.redraw(&[super::Side::Canvas], cx);
+                    }))
+                    .on_drop(cx.listener(|e, files: &ExternalPaths, w, cx| {
+                        let p = e.canvas.view(&e.theme).into(V::from(w.mouse_position()));
+                        let (cw, ch) = (e.theme.width as f32, e.theme.height as f32);
+                        let at = if p.x >= 0. && p.y >= 0. && p.x <= cw && p.y <= ch { p } else { v(cw / 2., ch / 2.) };
+                        e.drop_files(files.paths(), at, cx);
+                    })),
+            )
+            .children(tag)
+            .child(self.canvas_top(cx))
+            .child(self.add_bar(narrow, w, cx))
+            .children(menu)
+            .into_any_element()
+    }
+
+    /// Name and warnings on the left, view options on the right.
+    fn canvas_top(&mut self, cx: &mut Context<Self>) -> Div {
+        let unsaved = self.theme != self.saved;
+        let snap = self.hub.snapshot();
+        let no_cpu = cfg!(windows) && !snap.order.is_empty() && snap.get("cpu.temp").is_none();
+        let warn = |id: &'static str, text: &'static str, color: Hsla| {
+            div()
+                .id(id)
+                .occlude()
+                .flex()
+                .items_center()
+                .gap(px(7.))
+                .h(px(32.))
+                .px(px(11.))
+                .rounded_full()
+                .bg(pal::popup())
+                .border_1()
+                .border_color(color.opacity(0.35))
+                .text_size(px(12.))
+                .text_color(color)
+                .cursor_pointer()
+                .child(ic(icon::WARN, 14., color))
+                .child(div().truncate().child(text))
+        };
+        let left = div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .items_center()
+            .gap(px(8.))
+            .child(div().min_w_0().truncate().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(crate::faces::theme_title(&self.theme.name)))
+            .when(unsaved, |d| d.child(div().id("unsaved").flex_none().size(px(7.)).rounded_full().bg(pal::warn()).tooltip(look::tip(t("Saving…")))))
+            .when(matches!(self.usb, crate::usb_access::Access::Denied(_)), |d| {
+                d.child(warn("usb", t("No USB permission for the LCD: fix"), pal::bad()).on_click(cx.listener(|e, _, _, cx| {
+                    e.modal = Some(Modal::Usb);
+                    cx.notify()
+                })))
+            })
+            .when(no_cpu, |d| {
+                d.child(warn("cpu", t("No CPU temperature: how to enable"), pal::warn()).on_click(cx.listener(|e, _, _, cx| {
+                    e.modal = Some(Modal::CpuHelp);
+                    cx.notify()
+                })))
+            });
+        let c0 = &self.canvas;
+        let bar = div()
+            .occlude()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(12.))
+            .bg(pal::popup())
+            .border_1()
+            .border_color(pal::line())
+            .child(self.tool("grid", icon::GRID, t("Grid (Ctrl+G)"), c0.grid, cx, |e, _, _| e.canvas.grid = !e.canvas.grid))
+            .child(self.tool("snap", icon::MAGNET, t("Snap to grid"), c0.snap, cx, |e, _, _| e.canvas.snap = !e.canvas.snap))
+            .child(self.tool("guides", icon::GUIDES, t("Smart guides (Alt disables)"), c0.guides_on, cx, |e, _, _| e.canvas.guides_on = !e.canvas.guides_on))
+            .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(pal::line()))
+            .child(self.tool("out", icon::MINUS, t("Zoom out"), false, cx, |e, _, _| e.canvas.zoom_by(&e.theme, 1. / 1.25, None)))
+            .child(
+                div()
+                    .id("fit")
+                    .w(px(46.))
+                    .text_center()
+                    .text_size(px(12.))
+                    .text_color(pal::dim())
+                    .cursor_pointer()
+                    .hover(|s| s.text_color(pal::text()))
+                    .child(format!("{:.0}%", c0.zoom * 100.))
+                    .tooltip(look::tip(t("Fit to the window (Ctrl+0)")))
+                    .on_click(cx.listener(|e, _, _, cx| {
+                        e.canvas.fit();
+                        cx.notify();
+                    })),
+            )
+            .child(self.tool("in", icon::PLUS, t("Zoom in"), false, cx, |e, _, _| e.canvas.zoom_by(&e.theme, 1.25, None)));
+        div().absolute().top(px(10.)).left(px(18.)).right(px(10.)).flex().items_center().gap(px(10.)).child(left).child(bar)
+    }
+
+    /// Bar with everything that can be put on the screen.
+    fn add_bar(&mut self, narrow: bool, _: &mut Window, cx: &mut Context<Self>) -> Div {
+        let items = ADDABLE.iter().map(|&(kind, label, icon)| {
+            div()
+                .id(kind)
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(4.))
+                .h(px(if narrow { 36. } else { 50. }))
+                .min_w(px(if narrow { 36. } else { 58. }))
+                .px(px(5.))
+                .rounded(px(11.))
+                .text_size(px(10.5))
+                .text_color(pal::dim())
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .hover(|s| s.bg(pal::hover()).text_color(pal::text()))
+                .active(|s| s.bg(pal::press()))
+                .child(ic(icon, 18., pal::accent()))
+                .map(|d| if narrow { d.tooltip(look::tip(t(label))) } else { d.child(t(label)) })
+                .on_click(cx.listener(move |e, _, _, cx| e.add_widget(kind, cx)))
+        });
+        div().absolute().bottom(px(12.)).left_0().right_0().flex().justify_center().child(
+            div().occlude().flex().gap(px(1.)).p(px(4.)).rounded(px(15.)).bg(pal::popup()).border_1().border_color(pal::line()).shadow(look::shadow()).children(items),
+        )
+    }
+
+    fn canvas_menu(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let at = self.popup.as_ref().map(|p| p.at);
+        let paste = Action::Paste(self.canvas.hover.unwrap_or(v(40., 40.)));
+        let mut rows: Vec<AnyElement> = vec![];
+        let row = |id: &'static str, icon: &'static str, text: &'static str, keys: &str, a: Action| {
+            let r = look::menu_row(id, Some(icon), text, keys, true).on_click(cx.listener(move |e, _, _, cx| {
+                e.close_popup(cx);
+                e.act(a, cx)
+            }));
+            r.into_any_element()
+        };
+        if !self.sel.is_empty() {
+            rows.push(row("front", icon::FRONT, t("Bring to front"), "", Action::Front));
+            rows.push(row("fwd", icon::UP_ARROW, t("Bring forward"), "", Action::Forward));
+            rows.push(row("bwd", icon::DOWN_ARROW, t("Send backward"), "", Action::Backward));
+            rows.push(row("back", icon::BACK, t("Send to back"), "", Action::Back));
+            rows.push(look::menu_line().into_any_element());
+            rows.push(row("dup", icon::LAYERS, t("Duplicate"), "Ctrl+D", Action::Duplicate));
+            rows.push(row("copy", icon::COPY, t("Copy"), "Ctrl+C", Action::Copy));
+        }
+        rows.push(row("paste", icon::IMPORT, t("Paste here"), "Ctrl+V", paste));
+        if !self.sel.is_empty() {
+            rows.push(row("lock", icon::LOCK, t("Lock/unlock"), "", Action::Lock));
+            rows.push(look::menu_line().into_any_element());
+            rows.push(row("del", icon::TRASH, t("Delete"), "Del", Action::Delete));
+        } else {
+            rows.push(
+                look::menu_row("all", Some(icon::SCREEN), t("Select all"), "Ctrl+A", true)
+                    .on_click(cx.listener(|e, _, _, cx| {
+                        e.close_popup(cx);
+                        e.select_all()
+                    }))
+                    .into_any_element(),
+            );
+        }
+        self.popover(230., at, rows, cx)
+    }
+
+    pub fn select_all(&mut self) {
+        self.select(self.theme.widgets.iter().filter(|w| w.visible && !w.locked).map(|w| w.id).collect());
+    }
+
+    /// Adds a sensor value in the middle of the screen.
+    pub fn add_sensor(&mut self, id: String, cx: &mut Context<Self>) {
+        let mut w = new_widget("sensor", self.theme.width as f32 / 2., self.theme.height as f32 / 2.);
+        if let WidgetKind::Sensor { sensor, .. } = &mut w.kind {
+            *sensor = id;
+        }
+        self.insert(w, cx);
+    }
+
+    fn scene(&self) -> Scene {
+        let c0 = &self.canvas;
+        let dragging = self.grab.is_some();
+        let outline = |w: &Widget| {
+            let on = self.sel.contains(&w.id);
+            (w.visible && (on || (!dragging && c0.over == Some(w.id)))).then(|| (corners(w), on))
+        };
+        Scene {
+            size: v(self.theme.width as f32, self.theme.height as f32),
+            frame: self.frame.clone(),
+            grid: if c0.grid { self.s.snap_grid } else { 0. },
+            outlines: self.theme.widgets.iter().filter_map(outline).collect(),
+            single: self.single().cloned(),
+            guides: c0.guides.clone(),
+            marquee: c0.marquee,
+        }
+    }
+}
+
+/// What the canvas shows, in theme pixels.
+struct Scene {
+    size: V,
+    frame: Option<std::sync::Arc<RenderImage>>,
+    grid: f32,
+    outlines: Vec<([V; 4], bool)>,
+    single: Option<Widget>,
+    guides: Vec<(bool, f32)>,
+    marquee: Option<(V, V)>,
+}
+
+fn stroke(w: &mut Window, pts: &[V], closed: bool, width: f32, color: Hsla) {
+    let mut p = PathBuilder::stroke(px(width));
+    p.move_to(pts[0].px());
+    for q in &pts[1..] {
+        p.line_to(q.px());
+    }
+    if closed {
+        p.close();
+    }
+    if let Ok(p) = p.build() {
+        w.paint_path(p, color);
+    }
+}
+
+impl Scene {
+    fn paint(&self, view: View, clip: Bounds<Pixels>, w: &mut Window) {
+        let accent = pal::accent();
+        let (a, b) = (view.out(V::default()), view.out(self.size));
+        let screen = Area(a.x, a.y, b.x, b.y).px();
+        // the cooler's rim
+        let rim = screen.dilate(px(10.));
+        w.paint_drop_shadows(rim, px(20.).into(), &look::shadow());
+        w.paint_quad(quad(rim, px(20.), linear_gradient(160., linear_color_stop(c(0x2b303cff), 0.), linear_color_stop(c(0x14171eff), 1.)), px(1.), c(0xffffff1a), BorderStyle::Solid));
+        w.paint_quad(fill(screen, c(0x050608ff)));
+        if let Some(f) = &self.frame {
+            let _ = w.paint_image(screen, screen, px(3.).into(), f.clone(), 0, false);
+        }
+        if self.grid >= 2. {
+            let line = c(0xffffff16);
+            for i in 1..(self.size.x / self.grid).ceil() as i32 {
+                let x = view.out(v(i as f32 * self.grid, 0.)).x;
+                w.paint_quad(fill(Bounds::from_corners(v(x, a.y).px(), v(x + 1., b.y).px()), line));
+            }
+            for i in 1..(self.size.y / self.grid).ceil() as i32 {
+                let y = view.out(v(0., i as f32 * self.grid)).y;
+                w.paint_quad(fill(Bounds::from_corners(v(a.x, y).px(), v(b.x, y + 1.).px()), line));
+            }
+        }
+        for (q, on) in &self.outlines {
+            let q = q.map(|p| view.out(p));
+            stroke(w, &q, true, if *on { 1.5 } else { 1. }, if *on { accent } else { accent.opacity(0.5) });
+        }
+        if let Some(s) = &self.single {
+            let r = view.out(rot_handle(s, view.k));
+            stroke(w, &[view.out(handle_pos(s, 1)), r], false, 1., accent);
+            let mut knob = |p: V, round: bool| {
+                let b = Bounds::centered_at(p.px(), size(px(HANDLE * 2.), px(HANDLE * 2.)));
+                w.paint_quad(quad(b, px(if round { HANDLE } else { 2.5 }), c(0xffffffff), px(1.5), accent, BorderStyle::Solid));
+            };
+            knob(r, true);
+            for i in 0..8 {
+                knob(view.out(handle_pos(s, i)), false);
+            }
+        }
+        for &(vertical, at) in &self.guides {
+            let p = view.out(v(at, at));
+            let (o, e) = (clip.origin, clip.bottom_right());
+            let b = if vertical { Bounds::from_corners(point(px(p.x), o.y), point(px(p.x + 1.), e.y)) } else { Bounds::from_corners(point(o.x, px(p.y)), point(e.x, px(p.y + 1.))) };
+            w.paint_quad(fill(b, c(0xff5cc8ff)));
+        }
+        if let Some((p, q)) = self.marquee {
+            w.paint_quad(quad(Area::around(&[p, q]).px(), px(3.), accent.opacity(0.13), px(1.), accent, BorderStyle::Solid));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{contains, resized, snap_move, v, Canvas, Snap};
+    use crate::theme::{Theme, Widget};
+    use gpui::{point, px, size, Bounds};
+
+    fn wid(x: f32, y: f32, w: f32, h: f32) -> Widget {
+        Widget { x, y, w, h, ..Default::default() }
+    }
+    fn theme(ws: Vec<Widget>) -> Theme {
+        let mut t = Theme::default();
+        for w in ws {
+            t.add(w);
+        }
+        t
+    }
+
+    #[test]
+    fn rotated_widgets_are_hit_where_they_show() {
+        let w = Widget { rotation: 90., ..wid(100., 100., 200., 20.) };
+        assert!(contains(&w, v(200., 30.)));
+        assert!(!contains(&w, v(110., 110.)));
+    }
+
+    #[test]
+    fn resize_keeps_the_opposite_side() {
+        let n = resized(&wid(100., 100., 200., 100.), 4, v(50., 20.), false, 0.);
+        assert_eq!((n.x, n.y, n.w, n.h), (100., 100., 250., 120.));
+        let n = resized(&wid(100., 100., 200., 100.), 0, v(-20., 0.), true, 0.);
+        assert_eq!((n.x + n.w, n.y + n.h, n.w, n.h), (300., 200., 220., 110.));
+        let n = resized(&wid(100., 100., 200., 100.), 3, v(13., 50.), false, 10.);
+        assert_eq!((n.w, n.h), (210., 100.));
+        assert_eq!(resized(&wid(0., 0., 10., 10.), 3, v(-90., 0.), false, 0.).w, 4.);
+    }
+
+    #[test]
+    fn moves_stick_to_guides_before_the_grid() {
+        let t = theme(vec![wid(100., 100., 100., 100.), wid(400., 400., 50., 50.)]);
+        let orig = [(t.widgets[1].id, 400., 400.)];
+        let (d, lines) = snap_move(&t, &orig, v(-297., -3.), &Snap { grid: 10., guides: Some(6.) });
+        assert_eq!(d.x, -300.);
+        assert!(lines.contains(&(true, 100.)));
+        let (d, lines) = snap_move(&t, &orig, v(-87., 3.), &Snap { grid: 10., guides: None });
+        assert_eq!((d, lines.len()), (v(-90., 0.), 0));
+        let (d, _) = snap_move(&t, &orig, v(-87., 3.), &Snap { grid: 0., guides: None });
+        assert_eq!(d, v(-87., 3.));
+    }
+
+    #[test]
+    fn zoom_keeps_the_point_under_the_pointer() {
+        let t = Theme::default();
+        let mut c = Canvas::default();
+        c.area.set(Bounds::new(point(px(250.), px(50.)), size(px(800.), px(800.))));
+        let p = v(400., 300.);
+        let before = c.view(&t).into(p);
+        c.zoom_by(&t, 2., Some(p));
+        let after = c.view(&t).into(p);
+        assert!((before - after).len() < 0.01);
+    }
 }
