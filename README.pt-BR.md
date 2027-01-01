@@ -157,7 +157,7 @@ Essa disposição foi feita num cubo montado com o lado sem tela para baixo. Num
 
 Baixe em **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. Os pacotes já trazem tudo o que é preciso, sem nenhum download extra.
 
-O suporte ao MineCube veio depois da v0.12.1, então os pacotes até essa versão não têm esse suporte: compile a partir do código (veja [Compilar](#compilar)).
+O suporte ao MineCube começa na versão 0.14.0.
 
 | Pacote | Conteúdo |
 |---|---|

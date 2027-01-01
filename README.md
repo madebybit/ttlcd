@@ -155,7 +155,7 @@ The layout was set up on a cube mounted with its blank side facing down. A cube 
 
 Get the packages from **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. They include everything needed; nothing else is downloaded later.
 
-MineCube support came after v0.12.1, so the packages up to that version do not have it: build from source (see [Building](#building)).
+MineCube support starts at version 0.14.0.
 
 | Package | Contents |
 |---|---|
@@ -244,7 +244,7 @@ cargo test                            # byte-exact tests against real traffic fr
 - With the GNU toolchain on Windows and no Visual Studio, put WinLibs on PATH. It is only needed for `dlltool` and a few import libraries; `build.rs` handles the rest.
 - The Linux binary can also be built from Windows: `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
 - The Windows binaries can also be built from Linux with MinGW: `cargo build --release --target x86_64-pc-windows-gnu`. This produces `ttlcd.exe` and `ttlcd-cli.exe`, and embeds the app icon from `assets/ttlcd.ico` with `x86_64-w64-mingw32-windres`. `ttlcd icon out.png <size>` renders the icon at any size.
-- Release packages: `packaging/make-release.ps1` (Windows + Linux tar.gz) and `packaging/linux/make-appimage.sh` (AppImage).
+- Release packages: `packaging/make-release.ps1` (Windows zip, plus the Linux tar.gz when its files are there), `packaging/make-installer.ps1` (Windows installer), `packaging/linux/make-appimage.sh` (AppImage) and `packaging/linux/make-tarball.sh` (Linux tar.gz, after the AppImage).
 
 ## Layout
 

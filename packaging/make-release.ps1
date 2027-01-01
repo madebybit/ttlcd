@@ -21,15 +21,19 @@ Copy-Item "$root\LICENSES\*" "$w\LICENSES"
 Copy-Item "$root\docs\PROTOCOL.md", "$root\docs\PROTOCOL.pt-BR.md" "$w\docs"
 Compress-Archive -Path "$w\*" -DestinationPath "$dist\ttlcd-$ver-windows-x64.zip" -CompressionLevel Optimal
 
-# Linux
-$l = "$dist\ttlcd-$ver-linux-x64"
-New-Item -ItemType Directory -Force "$l\LICENSES", "$l\docs" | Out-Null
-Copy-Item "$root\target\x86_64-unknown-linux-gnu\release\ttlcd", "$root\vendor\linux\ffmpeg" $l
-Copy-Item "$root\packaging\linux\*" $l
-Copy-Item $common $l
-Copy-Item "$root\LICENSES\*" "$l\LICENSES"
-Copy-Item "$root\docs\PROTOCOL.md", "$root\docs\PROTOCOL.pt-BR.md" "$l\docs"
-tar -czf "$dist\ttlcd-$ver-linux-x64.tar.gz" -C $dist "ttlcd-$ver-linux-x64"
+# Linux (skipped when its binary or ffmpeg is not here; packaging/linux/make-tarball.sh builds it on Linux)
+$lbin = "$root\target\x86_64-unknown-linux-gnu\release\ttlcd"
+$lff = "$root\vendor\linux\ffmpeg"
+if ((Test-Path $lbin) -and (Test-Path $lff)) {
+  $l = "$dist\ttlcd-$ver-linux-x64"
+  New-Item -ItemType Directory -Force "$l\LICENSES", "$l\docs" | Out-Null
+  Copy-Item $lbin, $lff $l
+  Copy-Item "$root\packaging\linux\*" $l -Exclude "make-*.sh"
+  Copy-Item $common $l
+  Copy-Item "$root\LICENSES\*" "$l\LICENSES"
+  Copy-Item "$root\docs\PROTOCOL.md", "$root\docs\PROTOCOL.pt-BR.md" "$l\docs"
+  tar -czf "$dist\ttlcd-$ver-linux-x64.tar.gz" -C $dist "ttlcd-$ver-linux-x64"
+}
 
 Get-ChildItem $dist -File | ForEach-Object {
   "{0}  {1:N1} MB  sha256 {2}" -f $_.Name, ($_.Length / 1MB), (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()

@@ -11,7 +11,7 @@ FFMPEG=${FFMPEG:-}
 [ -x "$FFMPEG" ] || { echo "ffmpeg not found (set FFMPEG=...)"; exit 1; }
 
 cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28
-BIN=target/x86_64-unknown-linux-gnu/release/ttlcd
+BIN=${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release/ttlcd
 
 APPDIR=$(mktemp -d)/ttlcd.AppDir
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" "$APPDIR/usr/share/icons/hicolor/64x64/apps" "$APPDIR/usr/share/doc/ttlcd"
