@@ -16,6 +16,10 @@ pub struct Settings {
     /// Left out of the file when None, so older versions can still read it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<u16>,
+    /// What the panel shows while nothing streams: standby video (true) or screen off (false).
+    /// None (nothing chosen yet) keeps the panel's own setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_standby: Option<bool>,
     pub jpeg_quality: u8,
     pub ffmpeg: String,
     /// LibreHardwareMonitor web server, e.g. "http://127.0.0.1:8085" (empty = off)
@@ -43,6 +47,7 @@ impl Default for Settings {
             active_theme: String::new(),
             brightness: 100,
             rotation: None,
+            idle_standby: None,
             jpeg_quality: 88,
             ffmpeg: String::new(),
             lhm_url: String::new(),

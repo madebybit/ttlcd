@@ -118,6 +118,7 @@ pub fn device_config(s: &store::Settings, debug: bool) -> device::DeviceConfig {
         product: None,
         brightness: s.brightness,
         rotation: s.rotation,
+        idle_standby: s.idle_standby,
         debug,
     }
 }
@@ -261,6 +262,9 @@ pub fn run_background(faces: Vec<faces::Face>, ipc_rx: Option<gui::IpcRx>) {
                             f.engine.quality.store(s.jpeg_quality as u32, Ordering::Relaxed);
                             *f.engine.locale.lock().unwrap() = s.locale();
                             f.dev.send(device::Cmd::Brightness(s.brightness));
+                            if let Some(v) = s.idle_standby {
+                                f.dev.send(device::Cmd::IdleStandby(v));
+                            }
                             if f.label.is_empty() {
                                 if let Some(r) = s.rotation {
                                     f.dev.send(device::Cmd::Rotate(r));

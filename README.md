@@ -115,6 +115,7 @@ sh install.sh --service --sleep-hook   # optional: user service + turn the panel
 
 - **Panel controls**: brightness, rotation 0/90/180/270, screen on/off, streaming on/off, automatic reconnection, and waking the screen (`power resume`) the way the official app does. Settings → Top bar can hide the panel's serial number and firmware version.
 - **MineCube 360**: four faces, each with its own theme, a live 3D Cube pane, boot and standby videos stored on the faces, and wrap-around videos. See [MineCube 360](#minecube-360).
+- **When nothing is streaming**: Settings → When nothing is streaming chooses between the standby video and turning the screen off. The choice is stored on the panel. "Turn screen off" in the Panel menu turns it off either way.
 - **Videos on the TH360 V3 Ultra**: Panel → Screen videos replaces the boot and standby videos. See [Videos on the TH360](#videos-on-the-th360).
 
 ### Sensors

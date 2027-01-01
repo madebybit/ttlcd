@@ -1166,6 +1166,22 @@ impl App {
                 ui.label(t("Top bar"));
                 ui.checkbox(&mut self.s.hide_device_id, t("hide serial number and firmware version"));
                 ui.end_row();
+                if let Some(now) = self.faces.iter().find_map(|f| f.dev.status().idle_standby) {
+                    ui.label(t("When nothing is streaming"));
+                    let cur = self.s.idle_standby.unwrap_or(now);
+                    let mut v = cur;
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut v, true, t("show the standby video"));
+                        ui.radio_value(&mut v, false, t("turn the screen off"));
+                    });
+                    if v != cur {
+                        self.s.idle_standby = Some(v);
+                        for f in self.faces.iter() {
+                            f.dev.send(Cmd::IdleStandby(v));
+                        }
+                    }
+                    ui.end_row();
+                }
                 ui.label(t("When closing the window"));
                 let mut k = self.s.keep_running_on_close;
                 if ui.checkbox(&mut k, t("keep streaming in the background")).changed() {

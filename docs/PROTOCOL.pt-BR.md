@@ -70,6 +70,7 @@ O dispositivo às vezes repete a mesma resposta; associe-a pelo `AckNumber`.
 | `brightness` | `{"value":0..100}` | Brilho. |
 | `rotate` | `{"degree":0\|90\|180\|270}` | Rotação feita pelo próprio painel. |
 | `power` | `{"event":"resume"\|"suspend"\|"shutdown"}` | `suspend` apaga o painel (brilho passa a 0); `resume` reacende (brilho 100, `bootFinish` 0 enquanto reinicia a tela). |
+| `displayInSleep` | `{"enable":true\|false}` | O que o painel faz quando é suspenso ou fica `timeout` segundos sem receber nada: `true` mostra o vídeo de espera, `false` apaga a tela. Lido no firmware do MineCube. |
 
 Nomes de comando que aparecem no app, mas cujo formato não foi observado: `recovery`, `sysinfoDisplay`,
 `fanLCDSet`, `mediaDelete`, `config`, `factoryTest`. Há também upload de arquivos (cabeçalhos

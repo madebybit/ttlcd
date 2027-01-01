@@ -115,6 +115,7 @@ sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar
 
 - **Painel**: brilho, rotação 0/90/180/270, desligar/ligar a tela, transmissão liga/desliga, reconexão automática e acordar a tela (`power resume`) como o app oficial. Em Configurações → Barra de cima dá para esconder o número de série e a versão do firmware.
 - **MineCube 360**: quatro faces, cada uma com o próprio tema, painel com o cubo em 3D ao vivo, vídeos de início e de espera guardados nas faces e vídeos que dão a volta no cubo. Veja [MineCube 360](#minecube-360).
+- **Sem transmissão**: Configurações → Sem transmissão escolhe entre mostrar o vídeo de espera e apagar a tela. A escolha fica gravada no painel. "Desligar tela", no menu Painel, apaga a tela nos dois casos.
 - **Vídeos no TH360 V3 Ultra**: Painel → Vídeos da tela troca os vídeos de início e de espera. Veja [Vídeos no TH360](#vídeos-no-th360).
 
 ### Sensores
