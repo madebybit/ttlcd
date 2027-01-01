@@ -5371,11 +5371,12 @@ dependencies = [
 
 [[package]]
 name = "ttlcd"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "ab_glyph",
  "chrono",
  "dirs 5.0.1",
+ "embed-resource",
  "fast_image_resize",
  "gpui",
  "gpui_platform",

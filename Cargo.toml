@@ -1,6 +1,6 @@
 [package]
 name = "ttlcd"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 description = "Lightweight cross-platform replacement for Thermaltake TT LCD Screen (AIO LCD, USB 264a:2348)"
 license = "MIT"
@@ -63,6 +63,10 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_LibraryLoader",
   "Win32_Graphics_Gdi",
 ] }
+
+# app icon in MSVC builds (MinGW builds use windres, see build.rs)
+[build-dependencies]
+embed-resource = "3"
 
 [profile.release]
 opt-level = 3
