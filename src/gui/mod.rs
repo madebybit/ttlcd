@@ -844,14 +844,16 @@ impl App {
                     ui.separator();
                     // MineCube faces keep the rotation they report; only single panels offer it
                     if !self.multi() && self.faces[0].label.is_empty() {
-                        let mut rot = self.s.rotation;
+                        // nothing chosen yet: show the rotation the panel reports
+                        let now = self.s.rotation.or_else(|| self.dev.status().props.and_then(|p| p["degree"].as_u64()).map(|d| d as u16)).unwrap_or(0);
+                        let mut rot = now;
                         egui::ComboBox::from_id_salt("rot").width(64.0).selected_text(format!("{rot}°")).show_ui(ui, |ui| {
                             for d in [0u16, 90, 180, 270] {
                                 ui.selectable_value(&mut rot, d, format!("{d}°"));
                             }
                         });
-                        if rot != self.s.rotation {
-                            self.s.rotation = rot;
+                        if rot != now {
+                            self.s.rotation = Some(rot);
                             self.dev.send(Cmd::Rotate(rot));
                         }
                         ui.label(t("Rotation"));

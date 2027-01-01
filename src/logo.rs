@@ -15,7 +15,7 @@
 //! program are taken as file blocks. The transported request is sent once only: the face closes
 //! its file handle while answering it, and a second one closes that handle again.
 
-use crate::device::{MINECUBE_PID, TH360_PID, VENDOR};
+use crate::device::{KNOWN_PIDS, MINECUBE_PID, TH360_PID, VENDOR};
 use crate::hid::{self, HidDevice};
 use crate::protocol as p;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -180,13 +180,14 @@ struct Session {
 
 impl Session {
     fn open(label: &str, debug: bool) -> Result<Self, String> {
-        let d = hid::enumerate(VENDOR)
-            .into_iter()
-            .filter(|d| matches_label(d.product_id, &d.product, label))
-            .find(|d| d.usage_page == 0 || d.usage_page >= 0xff00)
-            .ok_or_else(|| format!("face {label} not found"))?;
+        Self::open_where(debug, |d| matches_label(d.product_id, &d.product, label)).and_then(|s| s.ok_or_else(|| format!("face {label} not found")))
+    }
+
+    /// Opens the first panel accepted by `want`; None when there is no such panel.
+    fn open_where(debug: bool, want: impl Fn(&hid::DeviceInfo) -> bool) -> Result<Option<Self>, String> {
+        let Some(d) = hid::enumerate(VENDOR).into_iter().filter(|d| want(d)).find(|d| d.usage_page == 0 || d.usage_page >= 0xff00) else { return Ok(None) };
         let dev = HidDevice::open(&d.path).map_err(|e| format!("open {}: {e}", d.path))?;
-        Ok(Self { dev, reader: p::FrameReader::default(), seq: 0, debug })
+        Ok(Some(Self { dev, reader: p::FrameReader::default(), seq: 0, debug }))
     }
 
     fn write(&mut self, reports: &[[u8; p::REPORT_SIZE + 1]]) -> Result<(), String> {
@@ -243,6 +244,12 @@ impl Session {
         }
         Ok(r)
     }
+}
+
+/// Properties of the first connected panel. Sends `conn` only, so nothing on the panel changes.
+pub fn read_props(pid: Option<u16>, debug: bool) -> Result<serde_json::Value, String> {
+    let mut s = Session::open_where(debug, |d| pid.map_or(KNOWN_PIDS.contains(&d.product_id), |p| d.product_id == p))?.ok_or("Thermaltake LCD not found")?;
+    s.request_wait("conn", None, Duration::from_secs(2))?.json().ok_or_else(|| "conn: no properties in the answer".into())
 }
 
 /// Checks the single panel's `conn` answer before a transfer: it must report that it finished

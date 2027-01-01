@@ -117,7 +117,7 @@ pub fn device_config(s: &store::Settings, debug: bool) -> device::DeviceConfig {
         serial: None,
         product: None,
         brightness: s.brightness,
-        rotation: Some(s.rotation),
+        rotation: s.rotation,
         debug,
     }
 }
@@ -262,7 +262,9 @@ pub fn run_background(faces: Vec<faces::Face>, ipc_rx: Option<gui::IpcRx>) {
                             *f.engine.locale.lock().unwrap() = s.locale();
                             f.dev.send(device::Cmd::Brightness(s.brightness));
                             if f.label.is_empty() {
-                                f.dev.send(device::Cmd::Rotate(s.rotation));
+                                if let Some(r) = s.rotation {
+                                    f.dev.send(device::Cmd::Rotate(r));
+                                }
                             }
                         }
                     }
@@ -450,20 +452,14 @@ fn main() {
             }
         }
         Some("info") => {
-            let d = device::DeviceHandle::spawn(device_config(&settings, debug));
-            for _ in 0..200 {
-                let st = d.status();
-                if st.state == device::State::Ready || st.state == device::State::Error {
-                    break;
+            // only asks for the properties: must not wake the screen or apply saved settings
+            match logo::read_props(device_config(&settings, debug).pid, debug) {
+                Ok(p) => say!("{}", serde_json::to_string_pretty(&p).unwrap_or_default()),
+                Err(e) => {
+                    say_err!("{e}");
+                    std::process::exit(1)
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            let st = d.status();
-            say!("estado: {:?} {}", st.state, st.message);
-            if let Some(p) = &st.props {
-                say!("{}", serde_json::to_string_pretty(p).unwrap_or_default());
-            }
-            d.shutdown();
         }
         Some("render") => {
             let id = args.get(1).cloned().unwrap_or_default();
