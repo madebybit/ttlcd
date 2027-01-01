@@ -20,7 +20,7 @@ jobs:
       - name: build on AlmaLinux 8
         run: |
           docker run --rm -v "$PWD:/src" -w /src almalinux:8 sh -ec '
-            dnf -q -y --enablerepo=powertools install gcc gcc-c++ make cmake pkgconf-pkg-config libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel
+            dnf -q -y --enablerepo=powertools install gcc gcc-c++ make cmake pkgconf-pkg-config libxcb-devel libxkbcommon-devel libxkbcommon-x11-devel fontconfig-devel
             curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
             . "$HOME/.cargo/env"
             cargo build --release --locked --target x86_64-unknown-linux-gnu
