@@ -4,6 +4,11 @@
 name: release
 on:
   workflow_dispatch:
+    inputs:
+      draft:
+        description: attach the packages to a draft release
+        type: boolean
+        default: true
 env:
   VENDOR: "0.14.0"
   GH_TOKEN: ${{ github.token }}
@@ -90,6 +95,7 @@ jobs:
             dist/*.png
           compression-level: 0
   draft:
+    if: inputs.draft
     needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
