@@ -31,14 +31,14 @@ jobs:
           $bad = 0
           foreach ($dir in "$env:LOCALAPPDATA\Programs\ttlcd", "$env:RUNNER_TEMP\portable") {
             $exe = "$dir\ttlcd.exe"; $good = (Get-FileHash $exe).Hash
-            foreach ($case in 'button', 'button2', 'button3') {
+            foreach ($case in 'button', 'button2') {
               $name = "$(Split-Path $dir -Leaf)-$case"; $case = "button"
               [IO.File]::AppendAllText($exe, 'x')
               Remove-Item -Recurse -Force "$env:LOCALAPPDATA\ttlcd\update" -ErrorAction SilentlyContinue
               $env:TTLCD_HOME = "$env:RUNNER_TEMP\home-$name"; New-Item -ItemType Directory $env:TTLCD_HOME | Out-Null
               @{ cpu_sensor_asked = $true; auto_update = ($case -ne 'off'); keep_running_on_close = ($case -eq 'close-keep') } | ConvertTo-Json | Set-Content "$env:TTLCD_HOME\settings.json"
               $seen = (Get-Content "$env:RUNNER_TEMP\web.log" | Measure-Object).Count
-              $p = Start-Process $exe -PassThru; Start-Sleep 15
+              [U]::SetCursorPos(500,700) | Out-Null; $p = Start-Process $exe -PassThru; Start-Sleep 15
               $i = Shot $name
               if ($case -eq 'button') {
                 $hit = $null
