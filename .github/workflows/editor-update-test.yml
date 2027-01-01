@@ -1,0 +1,64 @@
+name: editor-update-test
+on:
+  push:
+    branches: [claude/project-thread-p0zllq]
+    paths: [.github/workflows/editor-update-test.yml]
+permissions: {contents: read, actions: read}
+jobs:
+  t:
+    runs-on: windows-latest
+    env: {GH_TOKEN: "${{ github.token }}"}
+    steps:
+      - name: test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh run download 53166209308 -R $env:GITHUB_REPOSITORY -n packages-windows -D dist
+          $web = "$env:RUNNER_TEMP\web"; New-Item -ItemType Directory $web | Out-Null
+          $assets = foreach ($end in 'windows-x64-setup.exe', 'windows-x64.zip') {
+            $n = "ttlcd-99.0.0-$end"; Copy-Item (Get-Item "dist\ttlcd-*-$end") "$web\$n"
+            @{ name = $n; size = (Get-Item "$web\$n").Length; digest = 'sha256:' + (Get-FileHash "$web\$n").Hash.ToLower(); browser_download_url = "http://127.0.0.1:8123/$n" } }
+          @{ tag_name = 'v99.0.0'; assets = @($assets) } | ConvertTo-Json -Depth 4 | Set-Content "$web\latest.json"
+          Start-Process python -ArgumentList '-m','http.server','8123','--bind','127.0.0.1','--directory',$web -WindowStyle Hidden -RedirectStandardError "$env:RUNNER_TEMP\web.log"
+          $env:TTLCD_UPDATE_API = 'http://127.0.0.1:8123/latest.json'
+          Start-Process (Get-Item dist\*-setup.exe) -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER' -Wait
+          Expand-Archive (Get-Item dist\*-windows-x64.zip) "$env:RUNNER_TEMP\portable"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type 'using System;using System.Runtime.InteropServices;public class U{[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,uint d,UIntPtr e);}'
+          New-Item -ItemType Directory shots | Out-Null
+          function Shot($n) { $b=[Windows.Forms.Screen]::PrimaryScreen.Bounds; $i=New-Object Drawing.Bitmap $b.Width,$b.Height; [Drawing.Graphics]::FromImage($i).CopyFromScreen(0,0,0,0,$i.Size); $i.Save("$PWD\shots\$n.png"); $i }
+          function Procs($exe) { @(Get-CimInstance Win32_Process -Filter "Name='ttlcd.exe'" | Where-Object { $_.ExecutablePath -eq $exe }) }
+          $bad = 0
+          foreach ($dir in "$env:LOCALAPPDATA\Programs\ttlcd", "$env:RUNNER_TEMP\portable") {
+            $exe = "$dir\ttlcd.exe"; $good = (Get-FileHash $exe).Hash
+            foreach ($case in 'close', 'close-keep', 'button', 'off') {
+              $name = "$(Split-Path $dir -Leaf)-$case"
+              [IO.File]::AppendAllText($exe, 'x')
+              Remove-Item -Recurse -Force "$env:LOCALAPPDATA\ttlcd\update" -ErrorAction SilentlyContinue
+              $env:TTLCD_HOME = "$env:RUNNER_TEMP\home-$name"; New-Item -ItemType Directory $env:TTLCD_HOME | Out-Null
+              @{ cpu_sensor_asked = $true; auto_update = ($case -ne 'off'); keep_running_on_close = ($case -eq 'close-keep') } | ConvertTo-Json | Set-Content "$env:TTLCD_HOME\settings.json"
+              $seen = (Get-Content "$env:RUNNER_TEMP\web.log" | Measure-Object).Count
+              $p = Start-Process $exe -PassThru; Start-Sleep 15
+              $i = Shot $name
+              if ($case -eq 'button') {
+                $hit = $null
+                foreach ($y in 4..80) { $run = 0; foreach ($x in 0..($i.Width-1)) { $c = $i.GetPixel($x,$y); if ($c.R -eq 41 -and $c.G -eq 211 -and $c.B -eq 255) { $run++; if ($run -ge 20) { $hit = @(($x-8),$y); break } } else { $run = 0 } }; if ($hit) { break } }
+                "button at $hit"
+                if ($hit) { [U]::SetCursorPos($hit[0],$hit[1]+4) | Out-Null; Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [U]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+              } else { $p.Refresh(); "asked to close: $($p.CloseMainWindow())" }
+              foreach ($t in 1..40) { Start-Sleep 1; if ($p.HasExited -and ($case -eq 'off' -or (Get-FileHash $exe -ErrorAction SilentlyContinue).Hash -eq $good)) { break } }
+              Start-Sleep 7
+              $done = (Get-FileHash $exe).Hash -eq $good; $r = Procs $exe
+              $asked = (Get-Content "$env:RUNNER_TEMP\web.log" | Measure-Object).Count - $seen
+              $want = switch ($case) { 'close' { $done -and $r.Count -eq 0 } 'close-keep' { $done -and $r.Count -eq 1 -and $r[0].CommandLine -match 'headless' } 'button' { $done -and $r.Count -eq 1 -and $r[0].CommandLine -notmatch 'headless' } 'off' { -not $done -and $asked -eq 0 } }
+              "RESULT $name ok=$want replaced=$done exited=$($p.HasExited) running=$($r.Count) [$($r.CommandLine)] requests=$asked"
+              if ($case -eq 'button') { (Shot "$name-after") | Out-Null }
+              if (-not $want) { $bad++ }
+              foreach ($q in Procs $exe) { Stop-Process -Id $q.ProcessId -Force }; Start-Sleep 1
+              if (-not $done) { $b = [IO.File]::ReadAllBytes($exe); [IO.File]::WriteAllBytes($exe, $b[0..($b.Length-2)]) }
+            }
+          }
+          if ($bad) { throw "$bad failed" }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: shots, path: shots}
