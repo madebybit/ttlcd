@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [published, fixed]
+        which: [before, fixed]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,8 +21,16 @@ jobs:
         run: |
           gh release download v0.15.0 -p "*windows-x64.zip" -D z
           Expand-Archive (Get-Item z\*.zip) app
-      - if: matrix.which == 'fixed'
-        env:
+      # GitHub's Windows has no administrator prompt, so wait 4 s the way the prompt does:
+      # delivering window messages on the thread that asked
+      - shell: pwsh
+        run: |
+          if ('${{ matrix.which }}' -eq 'before') { git fetch -q --depth 1 origin v0.15.0; git checkout -q FETCH_HEAD -- src Cargo.toml Cargo.lock }
+          $f = 'src/cpu_sensor.rs'; $s = Get-Content -Raw $f
+          $n = $s.Replace('let r = unsafe {', 'let end = std::time::Instant::now() + std::time::Duration::from_secs(4); while std::time::Instant::now() < end { unsafe { use windows_sys::Win32::UI::WindowsAndMessaging::*; let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); } } std::thread::sleep(std::time::Duration::from_millis(5)); } let r = unsafe {')
+          if ($n -eq $s) { throw 'not patched' }
+          Set-Content $f $n
+      - env:
           RUSTFLAGS: -C target-feature=+crt-static
           CARGO_PROFILE_RELEASE_LTO: "off"
           CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
