@@ -79,6 +79,7 @@ pub struct Editor {
     usb_prompted: bool,
     usb_result: Arc<Mutex<Option<Result<(), String>>>>,
     pub usb_busy: bool,
+    cpu_busy: bool,
     pub face_videos: facevideo::FaceVideos,
     pub cube: cube::CubeView,
     // ---- window
@@ -160,6 +161,7 @@ impl Editor {
             usb_prompted: false,
             usb_result: Default::default(),
             usb_busy: false,
+            cpu_busy: false,
             face_videos: Default::default(),
             cube: Default::default(),
             focus: cx.focus_handle(),
@@ -919,11 +921,24 @@ impl Editor {
         cx.notify();
     }
     pub fn enable_cpu_sensor(&mut self, cx: &mut Context<Self>) {
-        match crate::cpu_sensor::enable() {
-            Ok(()) => self.toast(t("Enabling… the temperature shows up in a few seconds")),
-            Err(e) => self.toast(tf("Not enabled: {}", &[&e])),
+        if std::mem::replace(&mut self.cpu_busy, true) {
+            return;
         }
-        cx.notify();
+        // Never on this thread: while Windows shows the administrator prompt it delivers window
+        // messages to the caller, and the editor is already in use here (it would panic).
+        let job = cx.background_executor().spawn(async { crate::cpu_sensor::enable() });
+        cx.spawn(async move |e, cx| {
+            let r = job.await;
+            let _ = e.update(cx, |e, cx| {
+                e.cpu_busy = false;
+                match r {
+                    Ok(()) => e.toast(t("Enabling… the temperature shows up in a few seconds")),
+                    Err(err) => e.toast(tf("Not enabled: {}", &[&err])),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// State of the panel for the top bar: colour and text.

@@ -31,7 +31,8 @@ mod imp {
         std::process::Command::new("schtasks").args(["/Run", "/TN", TASK]).creation_flags(NO_WINDOW).output().map(|o| o.status.success()).unwrap_or(false)
     }
 
-    /// Register the logon task (highest privileges) and start LHM now. Shows one UAC prompt.
+    /// Register the logon task (highest privileges) and start LHM now. Shows one UAC prompt and
+    /// waits for the answer, so it must not run on the window's thread.
     pub fn enable() -> Result<(), String> {
         let exe = bundled_lhm().ok_or(crate::i18n::t("LibreHardwareMonitor not found in ttlcd's 'sensores' folder"))?;
         let exe = exe.to_string_lossy();
