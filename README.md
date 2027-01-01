@@ -1,18 +1,33 @@
-# ttlcd: a lightweight replacement for Thermaltake "TT LCD Screen" (Linux and Windows)
+<div align="center">
+
+<img src="docs/images/icon.png" alt="" width="96">
+
+# ttlcd
+
+**A lightweight replacement for Thermaltake “TT LCD Screen”, for Windows and Linux.**
+
+[![release](https://img.shields.io/github/v/release/madebybit/ttlcd?label=release&color=29d3ff)](https://github.com/madebybit/ttlcd/releases/latest)
+[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-9d6bff)](#download)
+[![Rust](https://img.shields.io/badge/Rust-2b2f3a?logo=rust)](#building)
+[![license](https://img.shields.io/github/license/madebybit/ttlcd?label=license&color=2b2f3a)](LICENSE)
 
 **English** · [Português](README.pt-BR.md)
 
-It also supports the **Thermaltake MineCube 360 Ultra ARGB**, a cooler with four LCD faces. See [MineCube 360](#minecube-360).
+<a href="#download">Download</a> · <a href="#features">Features</a> · <a href="#minecube-360">MineCube 360</a> · <a href="#command-line">Command line</a> · <a href="#building">Building</a> · <a href="#credits">Credits</a>
+
+<img src="docs/images/editor.png" alt="The ttlcd editor with the Cube pane" width="860">
+
+</div>
+
+ttlcd is an editor and streamer for the LCD on Thermaltake AIO water coolers, written in Rust. Design a screen with clocks, sensors, images and videos, and it goes to the panel exactly as you see it. It works with the **TH360 V3 Ultra** and with the four-faced [**MineCube 360 Ultra ARGB**](#minecube-360).
+
+The program itself is a single file: ~7 MB on Windows and ~11 MB on Linux, with no runtime to install. The USB protocol was reverse-engineered from the official app and is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
 
 > [!IMPORTANT]
 > **Only tested with the Thermaltake TH360 V3 Ultra** (LCD on the pump, USB `264a:2348`, 720×720, firmware V1.0.6) and the **Thermaltake MineCube 360 Ultra ARGB** (four LCD faces, USB `264a:22c5`, 720×720 each, firmware V1.0.10). The MineCube has only been tested on Windows.
 > Other Thermaltake coolers and panels supported by TT LCD Screen may use the same protocol, but they have **not been tested**. Use them at your own risk, and feel free to report results in the Issues.
 
-![The editor with the Cube pane](docs/images/editor.png)
-
-ttlcd is an editor and streamer for the Thermaltake AIO water-cooler LCD (USB `264a:2348`, 720×720), written in Rust.
-The program itself is a single file: ~7 MB on Windows and ~11 MB on Linux, with no runtime to install.
-The USB protocol was reverse-engineered from the official app and is documented in [docs/PROTOCOL.md](docs/PROTOCOL.md).
+## Why ttlcd
 
 |                       | TT LCD Screen (official) | ttlcd |
 |-----------------------|--------------------------|-------|
@@ -21,7 +36,69 @@ The USB protocol was reverse-engineered from the official app and is documented 
 | Linux                 | no                       | yes |
 | Video on the panel    | yes                      | yes, steady 60 fps with adaptive quality |
 
+## Themes included
+
+<p align="center"><img src="docs/images/themes.png" alt="The Clock, Sensors and Minimal themes" width="860"></p>
+
+<p align="center"><sub>Clock, Sensors and Minimal, drawn by ttlcd itself with example readings. Edit them or start from scratch.</sub></p>
+
+## Download
+
+Get the packages from **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. They include everything needed; nothing else is downloaded later.
+
+MineCube support starts at version 0.14.0.
+
+| Package | Contents |
+|---|---|
+| `ttlcd-…-windows-x64-setup.exe` | **Windows installer**: the same files as the zip, Start menu shortcut, optional start with Windows, uninstaller |
+| `ttlcd-…-windows-x64.zip` | `ttlcd.exe`, `ttlcd-cli.exe` (commands), `ffmpeg.exe` (videos), `sensores/` (LibreHardwareMonitor, for the CPU temperature) |
+| `ttlcd-…-x86_64.AppImage` | **Linux, single file**: `ttlcd` + `ffmpeg`. Just make it executable and run it |
+| `ttlcd-…-linux-x64.tar.gz` | `ttlcd`, `ffmpeg` and the installer (menu entry, udev rule, service) |
+
+### Windows
+
+1. Run `ttlcd-…-windows-x64-setup.exe` (no admin needed: it installs in `%LOCALAPPDATA%\Programs\ttlcd` and can start ttlcd with Windows), or extract the zip to a folder (for example `C:\Programs\ttlcd`) and open `ttlcd.exe`.
+2. Close the official TT LCD Screen first, and SignalRGB if it drives the panel. Only one program can use the panel at a time.
+3. **CPU temperature**: Windows only exposes it to a hardware driver.
+   - If TT LCD Screen is installed, ttlcd reads sensors through the sensor library that ships with it, and needs no other driver or program. The first reading takes about 3 seconds after start; these sensors show up as `bymon.*` in `ttlcd sensors`.
+   - Otherwise, on first run, ttlcd offers **"Enable CPU temperature"**:
+     - Windows asks for administrator permission **only once**.
+     - The bundled LibreHardwareMonitor then starts with Windows, minimized and reachable only from this PC.
+     - The first time, it asks to install the PawnIO driver; accept it.
+
+   After that, CPU, motherboard, fan and pump readings show up on their own. ttlcd can also read from HWiNFO (*Shared Memory Support*) if you prefer it.
+4. **Start with Windows**: in Settings, check "start with the system". This runs `ttlcd.exe --headless`.
+5. **Commands**: `ttlcd.exe` opens no console. For the commands under [Command line](#command-line), use `ttlcd-cli.exe`, the same program built as a console app, so its output shows in the terminal. It never opens the editor: with no command, `help`, `--help` or `-h` it prints the help, and `--headless` runs without a tray icon (stop it with Ctrl+C or `ttlcd-cli ctl quit`).
+
+Data is stored in `%APPDATA%\ttlcd`.
+
+### Linux
+
+**AppImage (easiest):** download `ttlcd-…-x86_64.AppImage`, then:
+
+```bash
+chmod +x ttlcd-*-x86_64.AppImage
+./ttlcd-*-x86_64.AppImage
+```
+
+On first run, if your user cannot open the LCD yet, ttlcd shows **"Grant USB access"**. It installs the udev rule after asking for your password once (polkit). Tools like Gear Lever or AppImageLauncher can add it to your app menu.
+
+**Installer (tar.gz):**
+
+```bash
+tar -xzf ttlcd-*-linux-x64.tar.gz && cd ttlcd-*-linux-x64
+sh install.sh                          # ttlcd + ffmpeg, menu entry, udev rule (asks for sudo once)
+sh install.sh --service --sleep-hook   # optional: user service + turn the panel off on suspend
+```
+
+- The only requirement is glibc ≥ 2.28. X11/Wayland, OpenGL and NVML are loaded at runtime when present.
+- Temperatures come straight from the kernel (hwmon); no extra program is needed.
+- Without the udev rule, the LCD can only be opened as root.
+- To run without installing: `chmod +x ttlcd && ./ttlcd`.
+
 ## Features
+
+### Editor and themes
 
 - **Full visual editor**. What you see is exactly what goes to the LCD, because both use the same renderer.
   - Widgets: text with sensor variables (`{cpu.temp:u}`), sensor, clock/date (several languages), circular gauge, bar, history graph, image, GIF/video, rectangle, circle and line.
@@ -33,11 +110,20 @@ The USB protocol was reverse-engineered from the official app and is documented 
 - **Media ("upload")**: images, GIFs and videos (mp4, mkv, webm, mov…) as the background or as widgets. Drop files on the window and they are copied into the theme.
 - **Themes**: many themes, switched with one click. Duplicate, rename, export/import (a folder with `theme.json` plus its media). Three built-in themes are included.
 - **Languages**: the interface is in English (default) or Portuguese. Change it in Settings → Language.
+
+### Panel
+
 - **Panel controls**: brightness, rotation 0/90/180/270, screen on/off, streaming on/off, automatic reconnection, and waking the screen (`power resume`) the way the official app does. Settings → Top bar can hide the panel's serial number and firmware version.
 - **MineCube 360**: four faces, each with its own theme, a live 3D Cube pane, boot and standby videos stored on the faces, and wrap-around videos. See [MineCube 360](#minecube-360).
+
+### Sensors
+
 - **Sensors**: CPU (total and per-core usage, frequency), RAM, swap, network, disks, and NVIDIA GPUs (temperature, usage, VRAM, power, fan, clocks).
   - Linux: everything from hwmon (temperatures, fans, pump, power, voltages, AMD GPUs).
   - Windows: temperatures and fans via the bundled LibreHardwareMonitor, via HWiNFO, or via the sensor library of an installed TT LCD Screen.
+
+### In the background
+
 - **Background mode**: `ttlcd --headless` streams without a window. It can start with the system, and closing the editor can keep streaming in the background.
 - **Tray icon** (like Steam/Discord): minimizing the editor sends it to the tray. Click the icon to bring it back; right-click for "Open editor", "Turn screen off/on" and "Quit". The icon is also there in background mode.
 - **Single instance**: opening the editor while the background mode is running makes the background mode hand the panel over. `ttlcd ctl suspend|resume|reload|quit` controls the running instance.
@@ -46,7 +132,10 @@ The USB protocol was reverse-engineered from the official app and is documented 
 
 The MineCube 360 Ultra ARGB has four 720×720 LCD faces on its pump head. Each face is its own USB device. ttlcd finds all four and names them by their position on the cube: **Front**, **Right**, **Top** and **Left**.
 
-### Faces and themes
+Open a topic for the details:
+
+<details>
+<summary><b>Faces and themes</b></summary>
 
 The tabs in the top bar pick the face you are editing. A face tab (Front, Right, Top or Left) edits that face only; **All** edits every face at once.
 
@@ -59,7 +148,10 @@ Each face shows its own theme, and plain themes such as Clock or Minimal are nev
 
 Each face keeps the rotation Thermaltake set for its position, so the rotation control is hidden on a MineCube.
 
-### Cube pane
+</details>
+
+<details>
+<summary><b>Cube pane</b></summary>
 
 The Cube pane at the top of the left panel shows a 3D cube with the live picture of each face, as it sits on the cooler.
 
@@ -71,7 +163,10 @@ The Cube pane at the top of the left panel shows a 3D cube with the live picture
 
 The Cube pane, the face tabs, the Panel → Face videos item and the Face videos window only appear when ttlcd starts with a cube connected, and hide about 5 seconds after the cube stops answering. A cube plugged in after ttlcd starts shows up after a restart of ttlcd.
 
-### Putting videos on the cube
+</details>
+
+<details>
+<summary><b>Putting videos on the cube</b></summary>
 
 Each face stores two videos of its own:
 
@@ -80,7 +175,7 @@ Each face stores two videos of its own:
 
 Close TT LCD Screen and SignalRGB first. ttlcd refuses to upload while either is streaming to the faces, because their frames would corrupt the upload.
 
-![The Face videos window](docs/images/face-videos.png)
+<p align="center"><img src="docs/images/face-videos.png" alt="The Face videos window" width="760"></p>
 
 In the editor:
 
@@ -108,11 +203,14 @@ ttlcd-cli logo front intro.mp4
 ffmpeg -i in.mp4 -vf "scale=720:720:force_original_aspect_ratio=increase,crop=720:720" -r 30 -c:v libx264 -profile:v high -pix_fmt yuv420p -an -movflags +faststart out.mp4
 ```
 
-### Wrap-around videos
+</details>
+
+<details>
+<summary><b>Wrap-around videos</b></summary>
 
 `ttlcd-cli split` cuts one video laid out as an unfolded cube into the four face videos, so one picture wraps around the cube. The input is 3:2, ideally 2160×1440 (other 3:2 sizes are scaled):
 
-![Unfolded-cube layout](docs/images/wrap-layout.png)
+<p align="center"><img src="docs/images/wrap-layout.png" alt="Unfolded-cube layout" width="540"></p>
 
 - The bottom row is Left, Front, Right, left to right, as you face the cube.
 - Top sits above Front. Its bottom edge is the edge that touches Front.
@@ -132,78 +230,35 @@ ttlcd-cli sync all
 
 The layout was set up on a cube mounted with its blank side facing down. A cube mounted another way may need its faces assigned differently.
 
-### How the faces behave
+</details>
+
+<details>
+<summary><b>How the faces behave</b></summary>
 
 - At power-on each face plays its boot video, then its standby video.
 - While an app streams to a face, the face shows the stream. When the stream stops, the standby video starts again.
 - Standby videos loop on each face separately, so faces that start at different times drift apart. Even after a reboot of all four, one face can start about a second late. **Sync standby** (or `ttlcd-cli sync all`) lines them up again: it briefly shows black on every face, then restarts all four standby videos at the same moment.
 
-### What ttlcd sends to the cube
+</details>
+
+<details>
+<summary><b>What ttlcd sends to the cube</b></summary>
 
 - **Streaming:** live JPEG frames, brightness and screen on/off, as TT LCD Screen does.
 - **Videos:** the boot and standby uploads, and the face reboot used by Restart and after a boot upload.
 - **Never:** firmware updates, recovery, factory test, deleting media, or changing a face's rotation.
 
-### Known limits
+</details>
+
+<details>
+<summary><b>Known limits</b></summary>
 
 - Only Windows has been tested with the MineCube.
 - Adding an image or video to a plain theme on a face tab copies the file into the plain theme's folder before the tab's copy is made. The plain theme does not change, but its folder keeps the unused file.
 - The Cube pane cannot play a paused face's standby video, so it draws the face dark instead.
 - The wrap-around layout is set for a cube mounted with its blank side facing down.
 
-## Download
-
-Get the packages from **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. They include everything needed; nothing else is downloaded later.
-
-MineCube support starts at version 0.14.0.
-
-| Package | Contents |
-|---|---|
-| `ttlcd-…-windows-x64-setup.exe` | **Windows installer**: the same files as the zip, Start menu shortcut, optional start with Windows, uninstaller |
-| `ttlcd-…-windows-x64.zip` | `ttlcd.exe`, `ttlcd-cli.exe` (commands), `ffmpeg.exe` (videos), `sensores/` (LibreHardwareMonitor, for the CPU temperature) |
-| `ttlcd-…-x86_64.AppImage` | **Linux, single file**: `ttlcd` + `ffmpeg`. Just make it executable and run it |
-| `ttlcd-…-linux-x64.tar.gz` | `ttlcd`, `ffmpeg` and the installer (menu entry, udev rule, service) |
-
-## Windows
-
-1. Run `ttlcd-…-windows-x64-setup.exe` (no admin needed: it installs in `%LOCALAPPDATA%\Programs\ttlcd` and can start ttlcd with Windows), or extract the zip to a folder (for example `C:\Programs\ttlcd`) and open `ttlcd.exe`.
-2. Close the official TT LCD Screen first, and SignalRGB if it drives the panel. Only one program can use the panel at a time.
-3. **CPU temperature**: Windows only exposes it to a hardware driver.
-   - If TT LCD Screen is installed, ttlcd reads sensors through the sensor library that ships with it, and needs no other driver or program. The first reading takes about 3 seconds after start; these sensors show up as `bymon.*` in `ttlcd sensors`.
-   - Otherwise, on first run, ttlcd offers **"Enable CPU temperature"**:
-     - Windows asks for administrator permission **only once**.
-     - The bundled LibreHardwareMonitor then starts with Windows, minimized and reachable only from this PC.
-     - The first time, it asks to install the PawnIO driver; accept it.
-
-   After that, CPU, motherboard, fan and pump readings show up on their own. ttlcd can also read from HWiNFO (*Shared Memory Support*) if you prefer it.
-4. **Start with Windows**: in Settings, check "start with the system". This runs `ttlcd.exe --headless`.
-5. **Commands**: `ttlcd.exe` opens no console. For the commands under [Command line](#command-line), use `ttlcd-cli.exe`, the same program built as a console app, so its output shows in the terminal. It never opens the editor: with no command, `help`, `--help` or `-h` it prints the help, and `--headless` runs without a tray icon (stop it with Ctrl+C or `ttlcd-cli ctl quit`).
-
-Data is stored in `%APPDATA%\ttlcd`.
-
-## Linux
-
-**AppImage (easiest):** download `ttlcd-…-x86_64.AppImage`, then:
-
-```bash
-chmod +x ttlcd-*-x86_64.AppImage
-./ttlcd-*-x86_64.AppImage
-```
-
-On first run, if your user cannot open the LCD yet, ttlcd shows **"Grant USB access"**. It installs the udev rule after asking for your password once (polkit). Tools like Gear Lever or AppImageLauncher can add it to your app menu.
-
-**Installer (tar.gz):**
-
-```bash
-tar -xzf ttlcd-*-linux-x64.tar.gz && cd ttlcd-*-linux-x64
-sh install.sh                          # ttlcd + ffmpeg, menu entry, udev rule (asks for sudo once)
-sh install.sh --service --sleep-hook   # optional: user service + turn the panel off on suspend
-```
-
-- The only requirement is glibc ≥ 2.28. X11/Wayland, OpenGL and NVML are loaded at runtime when present.
-- Temperatures come straight from the kernel (hwmon); no extra program is needed.
-- Without the udev rule, the LCD can only be opened as root.
-- To run without installing: `chmod +x ttlcd && ./ttlcd`.
+</details>
 
 ## Command line
 
@@ -228,7 +283,7 @@ ttlcd split <cube.mp4> <dir>       cut a wrap-around video into four face videos
 
 `logo`, `standby`, `reboot` and `sync` refuse to run while the editor, TT LCD Screen or SignalRGB is using the faces. On Windows, run them as `ttlcd-cli`.
 
-## Text variables
+### Text variables
 
 - `{cpu.temp}` shows the value, `{cpu.temp:1}` shows one decimal, and `{gpu.usage:u}` adds the unit.
 - `{time:%H:%M}` and `{date:%d/%m}` show the time and date.
@@ -246,7 +301,8 @@ cargo test                            # byte-exact tests against real traffic fr
 - The Windows binaries can also be built from Linux with MinGW: `cargo build --release --target x86_64-pc-windows-gnu`. This produces `ttlcd.exe` and `ttlcd-cli.exe`, and embeds the app icon from `assets/ttlcd.ico` with `x86_64-w64-mingw32-windres`. `ttlcd icon out.png <size>` renders the icon at any size.
 - Release packages: `packaging/make-release.ps1` (Windows zip, plus the Linux tar.gz when its files are there), `packaging/make-installer.ps1` (Windows installer), `packaging/linux/make-appimage.sh` (AppImage) and `packaging/linux/make-tarball.sh` (Linux tar.gz, after the AppImage).
 
-## Layout
+<details>
+<summary><b>Layout</b></summary>
 
 ```
 src/protocol.rs   control frames (0x5A, byte stuffing, checksum) and JPEG blocks (0x5C)
@@ -263,8 +319,14 @@ src/gui/          editor (egui): canvas, properties, layers, themes, Cube pane, 
 src/i18n.rs       English / Portuguese
 ```
 
+</details>
+
 ## Credits
 
 Developed by [madebybit](https://github.com/madebybit), with the reverse engineering and code done together with Claude (Anthropic).
 
 MineCube 360 support added by [jedis00](https://github.com/jedis00).
+
+## License
+
+ttlcd is released under the [MIT License](LICENSE). The components and fonts that come with it have their own licenses, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
