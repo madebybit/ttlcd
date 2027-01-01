@@ -11,7 +11,7 @@ FFMPEG=${FFMPEG:-}
 [ -x "$FFMPEG" ] || { echo "ffmpeg not found (set FFMPEG=...)"; exit 1; }
 
 # SKIP_BUILD=1 packs the binary that is already there (the release workflow builds it on glibc 2.28)
-[ -n "$SKIP_BUILD" ] || cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28
+[ -n "$SKIP_BUILD" ] || cargo zigbuild --release --config 'target.x86_64-unknown-linux-gnu.rustflags=["-Clink-arg=-Wl,--allow-shlib-undefined"]' --target x86_64-unknown-linux-gnu.2.28
 BIN=${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release/ttlcd
 
 APPDIR=$(mktemp -d)/ttlcd.AppDir

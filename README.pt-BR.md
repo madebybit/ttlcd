@@ -15,7 +15,9 @@
 
 <a href="#download">Download</a> · <a href="#o-que-faz">O que faz</a> · <a href="#minecube-360">MineCube 360</a> · <a href="#linha-de-comando">Linha de comando</a> · <a href="#compilar">Compilar</a> · <a href="#créditos">Créditos</a>
 
-<img src="docs/images/editor.png" alt="O editor do ttlcd com o painel Cubo" width="860">
+<img src="docs/images/editor.pt-BR.png" alt="O editor do ttlcd com o painel Cubo" width="860">
+
+<sub>O editor com um MineCube 360, com um tema em cada face. As imagens desta página usam um cubo simulado e leituras de exemplo.</sub>
 
 </div>
 
@@ -36,6 +38,18 @@ O programa é um arquivo só, com ~28 MB no Linux, sem runtime para instalar. O 
 | Linux                    | não                     | sim |
 | Vídeo no painel          | sim                     | sim, 60 fps estáveis, qualidade adaptativa |
 
+## Por dentro
+
+<p align="center"><img src="docs/images/sensors.png" alt="O tema Sensores, com a lista de sensores à direita" width="860"></p>
+
+<p align="center"><sub>Clique em um sensor para colocar na tela. A interface também está em português.</sub></p>
+
+<p align="center"><img src="docs/images/colors.png" alt="O editor em violeta, claro e laranja" width="860"></p>
+
+<p align="center"><sub>A janela vem com oito conjuntos de cores, e você pode escolher as suas.</sub></p>
+
+<p align="center"><img src="docs/images/appearance.pt-BR.png" alt="A página Aparência das configurações" width="640"></p>
+
 ## Temas incluídos
 
 <p align="center"><img src="docs/images/themes.png" alt="Os temas Relógio, Sensores e Mínimo" width="860"></p>
@@ -46,7 +60,7 @@ O programa é um arquivo só, com ~28 MB no Linux, sem runtime para instalar. O 
 
 Baixe em **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. Os pacotes já trazem tudo o que é preciso, sem nenhum download extra.
 
-O suporte ao MineCube começa na versão 0.14.0.
+O suporte ao MineCube começa na versão 0.14.0. O editor novo e os vídeos do TH360 começam na versão 0.15.0.
 
 | Pacote | Conteúdo |
 |---|---|
@@ -180,7 +194,7 @@ Cada face guarda dois vídeos próprios:
 
 Feche antes o TT LCD Screen e o SignalRGB. O ttlcd se recusa a enviar vídeos enquanto um deles transmite para as faces, porque os quadros deles corromperiam o envio.
 
-<p align="center"><img src="docs/images/face-videos.png" alt="A janela Vídeos das faces" width="760"></p>
+<p align="center"><img src="docs/images/face-videos.pt-BR.png" alt="A janela Vídeos das faces" width="760"></p>
 
 No editor:
 
@@ -319,6 +333,7 @@ cargo test                            # testes byte a byte contra o tráfego rea
 
 No Linux, para compilar são precisos os pacotes de desenvolvimento de libxcb, libxkbcommon e libxkbcommon-x11 (Debian/Ubuntu: `libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev`; Arch: `libxcb libxkbcommon libxkbcommon-x11`).
 Com a toolchain GNU no Windows sem Visual Studio, use o WinLibs no PATH (só pelo `dlltool` e por algumas bibliotecas de importação; o `build.rs` cuida disso).
+O fluxo `release` do GitHub Actions gera os quatro pacotes e os anexa a um rascunho de release. O binário do Linux é compilado no AlmaLinux 8 (glibc 2.28).
 O binário Linux também pode ser gerado a partir do Windows: `cargo zigbuild --release --target x86_64-unknown-linux-gnu.2.28`.
 Os binários do Windows também podem ser gerados no Linux com MinGW: `cargo build --release --target x86_64-pc-windows-gnu`. Isso gera o `ttlcd.exe` e o `ttlcd-cli.exe`.
 

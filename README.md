@@ -17,6 +17,8 @@
 
 <img src="docs/images/editor.png" alt="The ttlcd editor with the Cube pane" width="860">
 
+<sub>The editor on a MineCube 360, with a theme per face. The pictures on this page use a simulated cube and example readings.</sub>
+
 </div>
 
 ttlcd is an editor and streamer for the LCD on Thermaltake AIO water coolers, written in Rust. Design a screen with clocks, sensors, images and videos, and it goes to the panel exactly as you see it. It works with the **TH360 V3 Ultra** and with the four-faced [**MineCube 360 Ultra ARGB**](#minecube-360).
@@ -36,6 +38,18 @@ The program itself is a single file, ~28 MB on Linux, with no runtime to install
 | Linux                 | no                       | yes |
 | Video on the panel    | yes                      | yes, steady 60 fps with adaptive quality |
 
+## A look inside
+
+<p align="center"><img src="docs/images/sensors.png" alt="The Sensors theme, with the sensor list on the right" width="860"></p>
+
+<p align="center"><sub>Click a sensor to put it on the screen.</sub></p>
+
+<p align="center"><img src="docs/images/colors.png" alt="The editor in violet, light and orange" width="860"></p>
+
+<p align="center"><sub>The window comes with eight sets of colors, and you can pick your own.</sub></p>
+
+<p align="center"><img src="docs/images/appearance.png" alt="The Appearance page of the settings" width="640"></p>
+
 ## Themes included
 
 <p align="center"><img src="docs/images/themes.png" alt="The Clock, Sensors and Minimal themes" width="860"></p>
@@ -46,7 +60,7 @@ The program itself is a single file, ~28 MB on Linux, with no runtime to install
 
 Get the packages from **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. They include everything needed; nothing else is downloaded later.
 
-MineCube support starts at version 0.14.0.
+MineCube support starts at version 0.14.0. The new editor and the videos on the TH360 start at version 0.15.0.
 
 | Package | Contents |
 |---|---|
