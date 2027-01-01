@@ -1461,7 +1461,7 @@ impl eframe::App for App {
         self.help_window(ctx);
         self.cpu_help_window(ctx);
         self.usb_window(ctx);
-        if self.cube_present() {
+        if self.cube_present() || facevideo::is_th360(&self.faces) {
             self.face_videos.ui(ctx, &self.faces);
         }
         self.modals(ctx);
