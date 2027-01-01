@@ -1,6 +1,6 @@
 [package]
 name = "ttlcd"
-version = "0.15.0"
+version = "0.15.1"
 edition = "2021"
 description = "Lightweight cross-platform replacement for Thermaltake TT LCD Screen (AIO LCD, USB 264a:2348)"
 license = "MIT"
@@ -35,6 +35,10 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 sysinfo = { version = "0.32", default-features = false, features = ["system", "component", "disk", "network"] }
 nvml-wrapper = "0.10"
 dirs = "5"
+
+# updates from GitHub, with the certificates the system trusts
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
+sha2 = "0.11"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

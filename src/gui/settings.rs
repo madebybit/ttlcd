@@ -8,6 +8,7 @@ use crate::device::{Cmd, State};
 use crate::i18n::{self, t, tf};
 use crate::store::GuiColors;
 use crate::theme::Color;
+use crate::updater::{self, Status};
 use crate::{autostart, store};
 use gpui::{prelude::*, *};
 use std::sync::atomic::Ordering;
@@ -180,7 +181,40 @@ impl Editor {
         vec![
             group(vec![item(t("Language"), "", wide(lang, 200.)), item(t("Date language"), t("names of days and months on the LCD"), wide(date, 200.))]),
             group(start),
+            self.updates(cx),
         ]
+    }
+
+    fn updates(&mut self, cx: Cx) -> AnyElement {
+        let auto = self.on_off("s-update", self.s.auto_update, set(|e, on, _| {
+            e.s.auto_update = on;
+            updater::AUTO.store(on, Ordering::Relaxed);
+        }), cx);
+        let st = updater::status();
+        let about = match &st {
+            Status::Idle => String::new(),
+            Status::Checking => t("looking for a new version…").into(),
+            Status::UpToDate => t("this is the newest version").into(),
+            Status::Available(v) => tf("version {} is available", &[v]),
+            Status::Manual(v) => tf("version {} is available; download it from the project page", &[v]),
+            Status::Downloading(v, p) => tf("downloading version {}: {}%", &[v, p]),
+            Status::Ready(v) => tf("version {} is ready and will be installed when you close ttlcd", &[v]),
+            Status::Installing => t("Updating…").into(),
+            Status::Failed(e) => tf("Failed: {}", &[e]),
+        };
+        let button = match &st {
+            Status::Checking | Status::Downloading(..) | Status::Installing => btn("s-check", None, t("Check now"), Tone::Plain).opacity(0.4),
+            Status::Available(_) | Status::Ready(_) => btn("s-check", None, t("Update now"), Tone::Main).on_click(cx.listener(|e, _, _, cx| e.update_now(cx))),
+            Status::Manual(_) => btn("s-check", None, t("Open"), Tone::Main).on_click(cx.listener(|e, _, _, cx| e.update_now(cx))),
+            _ => btn("s-check", None, t("Check now"), Tone::Plain).on_click(cx.listener(|_, _, _, cx| {
+                updater::check(false);
+                cx.notify()
+            })),
+        };
+        group(vec![
+            item(t("Update automatically"), t("looks for a new version on GitHub once a day and installs it when you close ttlcd"), auto),
+            item(t("Installed version"), &[env!("CARGO_PKG_VERSION"), &about].join(if about.is_empty() { "" } else { " · " }), button.into_any_element()),
+        ])
     }
 
     fn page_look(&mut self, w: &mut Window, cx: Cx) -> Vec<AnyElement> {

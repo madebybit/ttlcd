@@ -5,11 +5,15 @@
 ; Installs per user (no admin) in %LOCALAPPDATA%\Programs\ttlcd; the setup can also install for
 ; all users. "Start with Windows" writes the same HKCU Run value ("ttlcd") that the checkbox in
 ; ttlcd's settings uses, so both stay in sync.
+;
+; ttlcd updates itself with: setup /VERYSILENT /update=editor|background|none (what to open after).
+; An update leaves a LibreHardwareMonitor of the same version alone: it may be running elevated.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
 #define Root ".."
+#define LhmVersion GetVersionNumbersString(AddBackslash(SourcePath) + Root + "\..\vendor\windows\sensores\LibreHardwareMonitor.exe")
 
 [Setup]
 AppId={{6C1E9B0A-3F7D-4C55-9A2E-7D1B8E4F2A61}
@@ -62,7 +66,7 @@ Name: "desktop"; Description: "{cm:Desktop}"; GroupDescription: "{cm:Extra}"; Fl
 Source: "{#Root}\..\target\release\ttlcd.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\..\target\release\ttlcd-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\..\vendor\windows\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#Root}\..\vendor\windows\sensores\*"; DestDir: "{app}\sensores"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Root}\..\vendor\windows\sensores\*"; DestDir: "{app}\sensores"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not KeepSensors
 Source: "ttlcd.ico"; DestDir: "{app}"
 Source: "{#Root}\..\README.md"; DestDir: "{app}"
 Source: "{#Root}\..\README.pt-BR.md"; DestDir: "{app}"
@@ -82,6 +86,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\ttlcd.exe"; Description: "{cm:Launch}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ttlcd.exe"; Flags: nowait runasoriginaluser; Check: UpdateTo('editor')
+Filename: "{app}\ttlcd.exe"; Parameters: "--headless"; Flags: nowait runasoriginaluser; Check: UpdateTo('background')
 
 [UninstallDelete]
 Type: dirifempty; Name: "{app}"
@@ -90,6 +96,19 @@ Type: dirifempty; Name: "{app}"
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   LhmTask = 'ttlcd LibreHardwareMonitor';
+
+var
+  Keep, Stopped, Done: Boolean;
+
+function UpdateTo(const What: String): Boolean;
+begin
+  Result := ExpandConstant('{param:update|}') = What;
+end;
+
+function KeepSensors: Boolean;
+begin
+  Result := Keep;
+end;
 
 function Exec0(const Cmd, Params: String): Boolean;
 var Code: Integer;
@@ -107,6 +126,7 @@ begin
   Sleep(800);
   Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ttlcd.exe');
   Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ttlcd-cli.exe');
+  if Keep then exit;
   { 128 = it is not running: nothing to close, so no UAC prompt }
   if Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM LibreHardwareMonitor.exe', '', SW_HIDE, ewWaitUntilTerminated, Code)
     and (Code <> 0) and (Code <> 128) then
@@ -114,13 +134,29 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Version: String;
 begin
+  Keep := not UpdateTo('') and GetVersionNumbersString(ExpandConstant('{app}\sensores\LibreHardwareMonitor.exe'), Version) and (Version = '{#LhmVersion}');
   StopTtlcd(ExpandConstant('{app}'));
+  Stopped := True;
   Result := '';
+end;
+
+{ an update that failed after closing ttlcd: open the version that is still there }
+procedure DeinitializeSetup;
+var Code: Integer;
+begin
+  if Stopped and not Done then begin
+    if UpdateTo('editor') then
+      Exec(ExpandConstant('{app}\ttlcd.exe'), '', '', SW_SHOW, ewNoWait, Code)
+    else if UpdateTo('background') then
+      Exec(ExpandConstant('{app}\ttlcd.exe'), '--headless', '', SW_SHOW, ewNoWait, Code);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
+  if CurStep = ssPostInstall then Done := True;
   { reinstall without the option: take an old autostart away too }
   if (CurStep = ssPostInstall) and not WizardIsTaskSelected('autostart') then
     RegDeleteValue(HKCU, RunKey, 'ttlcd');

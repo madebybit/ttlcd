@@ -18,10 +18,12 @@ use crate::faces::{self, Face};
 use crate::ipc;
 use crate::sensors::SensorHub;
 use crate::store::Settings;
+use crate::updater::{self, After};
 use canvas::{v, Action};
 use editor::{Editor, Modal};
 use gpui::{prelude::*, *};
 use look::pal;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -73,6 +75,7 @@ pub fn run(settings: Settings, debug: bool) {
     let rx = Arc::new(Mutex::new(ipc::listen(gui_flag.clone())));
     let hub = SensorHub::start(crate::sensor_config(&settings));
     crate::ensure_cpu_sensor(hub.clone());
+    updater::watch();
     let labels = crate::device::face_labels();
     if !labels.is_empty() {
         let used: Vec<String> = labels.iter().map(|l| settings.theme_for(l)).collect();
@@ -122,13 +125,21 @@ fn open_window(editor: &Entity<Editor>, cx: &mut App) {
 }
 
 /// Ends the program. With `keep`, a light background process goes on showing the theme.
-fn finish(faces: &[Face], keep: bool) -> ! {
+/// `new` is the program to start instead, after an update put a new version in place.
+fn finish(faces: &[Face], keep: bool, new: Option<(PathBuf, After)>) -> ! {
     if let Some(f) = RUNNING.get() {
         f.store(false, Ordering::Relaxed);
     }
     // the background process (if any) shows its own tray icon
     crate::tray::remove();
-    if keep {
+    if let Some((exe, after)) = new {
+        faces::shutdown_all(faces, Duration::from_millis(1500));
+        match after {
+            After::Editor => updater::restart(&exe, &[]),
+            After::Background => updater::restart(&exe, &["--headless".into()]),
+            After::Nothing => {}
+        }
+    } else if keep {
         faces::release_all(faces, Duration::from_millis(300));
         crate::no_fd_leaks();
         let spawned = crate::self_exe().and_then(|exe| {

@@ -44,6 +44,10 @@ jobs:
           B=target/x86_64-unknown-linux-gnu/release/ttlcd
           readelf -d $B | grep NEEDED
           objdump -T $B | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n1
+      - name: update the installed version and the AppImage
+        run: |
+          sudo apt-get install -y -q libxkbcommon-x11-0 libfontconfig1 libfuse2t64 >/dev/null
+          bash .github/update-test.sh
       - uses: actions/upload-artifact@v4
         with:
           name: packages-linux
@@ -85,6 +89,9 @@ jobs:
           $i.Save("$PWD\dist\windows-check.png")
           if ($p.HasExited) { throw "ttlcd closed by itself: $($p.ExitCode)" }
           Stop-Process $p
+      - name: update the installed and the portable version
+        shell: pwsh
+        run: .github\update-test.ps1
       - if: always()
         uses: actions/upload-artifact@v4
         with:

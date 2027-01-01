@@ -144,6 +144,7 @@ sh install.sh --service --sleep-hook   # optional: user service + turn the panel
 - **Background mode**: `ttlcd --headless` streams without a window. It can start with the system, and closing the editor can keep streaming in the background.
 - **Tray icon** (like Steam/Discord): minimizing the editor sends it to the tray. Click the icon to bring it back; right-click for "Open editor", "Turn screen off/on" and "Quit". The icon is also there in background mode. To use less memory, turn on Settings → General → "Save memory when minimized": the editor closes and only the theme keeps running.
 - **Single instance**: opening the editor while the background mode is running makes the background mode hand the panel over. `ttlcd ctl suspend|resume|reload|quit` controls the running instance.
+- **Automatic updates**: once a day ttlcd asks GitHub for the newest version and downloads it. The editor installs it when you close it, or right away with the **Update** button on the top bar. In background mode ttlcd installs it and restarts by itself. To turn this off, use Settings → General → "Update automatically"; the "Check now" button still works. Each download is checked against the SHA-256 that GitHub publishes, and nothing about you or your computer is sent. Copies built from source only tell you that there is a new version.
 
 ## MineCube 360
 

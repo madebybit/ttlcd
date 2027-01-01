@@ -62,6 +62,7 @@ mod split;
 mod store;
 mod theme;
 mod tray;
+mod updater;
 mod usb_access;
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -222,6 +223,8 @@ fn open_editor() {
 
 pub fn run_background(faces: Vec<faces::Face>, ipc_rx: Option<gui::IpcRx>) {
     install_signals();
+    updater::watch();
+    let mut new_version = None;
     for f in &faces {
         f.engine.preview_enabled.store(false, Ordering::Relaxed);
     }
@@ -276,10 +279,20 @@ pub fn run_background(faces: Vec<faces::Face>, ipc_rx: Option<gui::IpcRx>) {
                 }
             }
         }
+        // a screen turned off would come back on with the new version
+        if !tray::SCREEN_OFF.load(Ordering::Relaxed) && updater::can_install_alone() {
+            if let Ok(Some(exe)) = updater::install(updater::After::Background) {
+                new_version = Some(exe);
+                break;
+            }
+        }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     tray::remove();
     faces::shutdown_all(&faces, std::time::Duration::from_millis(2000));
+    if let Some(exe) = new_version {
+        updater::restart(&exe, &std::env::args().skip(1).filter(|a| a != "--after-gui").collect::<Vec<_>>());
+    }
 }
 
 /// The help text with the version on the line under the program name.
@@ -331,9 +344,19 @@ fn main() {
         settings.language = l;
     }
     i18n::set_lang(&settings.language);
+    updater::AUTO.store(settings.auto_update, Ordering::Relaxed);
     store::ensure_presets();
     let cmd = args.iter().find(|a| *a == "--help" || *a == "-h").map(|_| "help".to_string()).or_else(|| args.iter().find(|a| !a.starts_with("-") && Some(*a) != arg_value(&args, "--theme").as_ref() && Some(*a) != arg_value(&args, "--pid").as_ref() && Some(*a) != arg_value(&args, "--lang").as_ref()).cloned());
 
+    if args.iter().any(|a| a == "--after-gui") {
+        // started by another ttlcd that is closing: wait for it to exit
+        for _ in 0..50 {
+            if ipc::send("ping").is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
     match cmd.as_deref() {
         Some("help") => say!("{}", help_text()),
         Some("list") => {
@@ -501,15 +524,6 @@ fn main() {
             }
         }
         _ if args.iter().any(|a| a == "--headless") => {
-            if args.iter().any(|a| a == "--after-gui") {
-                // started by the editor when its window closed: wait for it to exit
-                for _ in 0..50 {
-                    if ipc::send("ping").is_none() {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                }
-            }
             if ipc::send("ping").is_some() {
                 say_err!("ttlcd is already running (use 'ttlcd ctl quit' to stop it)");
                 return;
