@@ -128,6 +128,11 @@ pub fn is_th360(faces: &[Face]) -> bool {
 }
 
 impl FaceVideos {
+    /// True while a video is being sent or a face waits paused: both need this process.
+    pub fn in_use(&self) -> bool {
+        self.busy.load(Ordering::Relaxed) || !self.paused.lock().unwrap().is_empty()
+    }
+
     /// Labels of the faces paused to show their standby video.
     pub fn paused_labels(&self) -> Vec<String> {
         self.paused.lock().unwrap().iter().map(|(l, _)| l.clone()).collect()

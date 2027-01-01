@@ -804,16 +804,27 @@ impl Editor {
         }
         // Windows minimizes by itself (title bar, taskbar, Win+D); on Linux our button calls `minimize`
         if cfg!(windows) && !self.hidden && self.to_tray() && crate::tray::main_window_minimized() {
+            if self.tray_is_light() {
+                self.quit(true, cx);
+            }
             self.hidden = crate::tray::hide_main_window();
         }
     }
     fn to_tray(&self) -> bool {
         self.tray_ok && self.s.minimize_to_tray
     }
+    /// True when going to the tray hands the panel to the background process. A screen turned
+    /// off, streaming turned off and videos being sent live in this process, so it stays then.
+    fn tray_is_light(&self) -> bool {
+        self.s.tray_saves_memory && !self.suspended && self.s.output_enabled && !self.face_videos.in_use()
+    }
 
-    pub fn minimize(&mut self, w: &mut Window) {
+    pub fn minimize(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if cfg!(windows) || !self.to_tray() {
             return w.minimize_window();
+        }
+        if self.tray_is_light() {
+            return self.quit(true, cx);
         }
         // no way to hide a window on Linux: close it and open another one when asked to
         self.save_now();

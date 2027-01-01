@@ -184,7 +184,7 @@ impl Editor {
             .flex()
             .flex_none()
             .h_full()
-            .child(b("min", icon::MINUS, WindowControlArea::Min, pal::hover()).when(linux, |d| d.on_click(cx.listener(|e, _, w, _| e.minimize(w)))))
+            .child(b("min", icon::MINUS, WindowControlArea::Min, pal::hover()).when(linux, |d| d.on_click(cx.listener(|e, _, w, cx| e.minimize(w, cx)))))
             .child(b("max", max, WindowControlArea::Max, pal::hover()).when(linux, |d| d.on_click(|_, w, _| w.zoom_window())))
             .child(b("close", icon::CLOSE, WindowControlArea::Close, c(0xe5484dff)).when(linux, |d| d.on_click(|_, w, _| w.remove_window())))
             .into_any_element()

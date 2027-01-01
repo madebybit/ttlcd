@@ -152,13 +152,18 @@ impl Editor {
         }), cx);
         let keep = self.on_off("s-keep", self.s.keep_running_on_close, set(|e, on, _| e.s.keep_running_on_close = on), cx);
         let tray = self.on_off("s-tray", self.s.minimize_to_tray, set(|e, on, _| e.s.minimize_to_tray = on), cx);
+        let light = self.on_off("s-light", self.s.tray_saves_memory, set(|e, on, _| e.s.tray_saves_memory = on), cx);
+        let mut start = vec![
+            item(t("Start with the system"), t("the theme shows on the LCD without opening this window"), auto),
+            item(t("Keep running when the window closes"), t("the theme stays on the LCD, in the background"), keep),
+            item(t("Minimize to the tray"), t("the minimize button hides the window next to the clock"), tray),
+        ];
+        if self.s.minimize_to_tray {
+            start.push(item(t("Save memory when minimized"), t("closes the editor and leaves only the theme running; the LCD may blink when minimizing and reopening"), light));
+        }
         vec![
             group(vec![item(t("Language"), "", wide(lang, 200.)), item(t("Date language"), t("names of days and months on the LCD"), wide(date, 200.))]),
-            group(vec![
-                item(t("Start with the system"), t("the theme shows on the LCD without opening this window"), auto),
-                item(t("Keep running when the window closes"), t("the theme stays on the LCD, in the background"), keep),
-                item(t("Minimize to the tray"), t("the minimize button hides the window next to the clock"), tray),
-            ]),
+            group(start),
         ]
     }
 

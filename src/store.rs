@@ -35,6 +35,8 @@ pub struct Settings {
     pub language: String,
     /// minimizing the editor hides it to the tray icon
     pub minimize_to_tray: bool,
+    /// minimizing to the tray closes the editor and leaves only the light background process
+    pub tray_saves_memory: bool,
     /// MineCube face label ("USB1".."USB4") -> theme id shown on that face
     pub face_themes: std::collections::BTreeMap<String, String>,
     /// the top bar leaves out the panel's serial number and firmware version
@@ -60,6 +62,7 @@ impl Default for Settings {
             cpu_sensor_asked: false,
             language: "en".into(),
             minimize_to_tray: true,
+            tray_saves_memory: false,
             face_themes: Default::default(),
             hide_device_id: false,
         }

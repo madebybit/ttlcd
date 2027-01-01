@@ -415,6 +415,8 @@ static PT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         ("Menu", "Menu"),
         ("Middle button", "Botão do meio"),
         ("Minimize to the tray", "Minimizar para a bandeja"),
+        ("Save memory when minimized", "Economizar memória ao minimizar"),
+        ("closes the editor and leaves only the theme running; the LCD may blink when minimizing and reopening", "fecha o editor e deixa só o tema rodando; o LCD pode piscar ao minimizar e ao reabrir"),
         ("New theme…", "Novo tema…"),
         ("No CPU temperature: how to enable", "Sem temperatura da CPU: como ativar"),
         ("No USB permission for the LCD: fix", "Sem permissão USB para o LCD: corrigir"),

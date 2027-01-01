@@ -127,7 +127,7 @@ sh install.sh --service --sleep-hook   # optional: user service + turn the panel
 ### In the background
 
 - **Background mode**: `ttlcd --headless` streams without a window. It can start with the system, and closing the editor can keep streaming in the background.
-- **Tray icon** (like Steam/Discord): minimizing the editor sends it to the tray. Click the icon to bring it back; right-click for "Open editor", "Turn screen off/on" and "Quit". The icon is also there in background mode.
+- **Tray icon** (like Steam/Discord): minimizing the editor sends it to the tray. Click the icon to bring it back; right-click for "Open editor", "Turn screen off/on" and "Quit". The icon is also there in background mode. To use less memory, turn on Settings → General → "Save memory when minimized": the editor closes and only the theme keeps running.
 - **Single instance**: opening the editor while the background mode is running makes the background mode hand the panel over. `ttlcd ctl suspend|resume|reload|quit` controls the running instance.
 
 ## MineCube 360
