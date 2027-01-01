@@ -933,6 +933,7 @@ impl Editor {
         match st.state {
             State::Ready => (pal::ok(), format!("{:.0} fps", st.fps)),
             State::Waking | State::Connecting => (pal::warn(), st.message_text()),
+            State::Suspended if !self.suspended && self.face_videos.in_use() => (pal::faint(), t("standby").into()),
             State::Suspended => (pal::faint(), t("screen off").into()),
             State::Searching => (pal::faint(), t("looking for the LCD…").into()),
             State::Error => (pal::bad(), st.message_text()),

@@ -369,7 +369,7 @@ impl Editor {
             .relative()
             .h(px(22.))
             .map(|d| if let Some(x) = width { d.flex_none().w(px(x)) } else { d.flex_1().min_w(px(50.)) })
-            .child(div().absolute().left_0().right_0().top(px(9.)).h(px(4.)).rounded_full().bg(c(0xffffff24)))
+            .child(div().absolute().left_0().right_0().top(px(9.)).h(px(4.)).rounded_full().bg(pal::ink(0x24)))
             .child(div().absolute().left_0().w(relative(k)).top(px(9.)).h(px(4.)).rounded_full().bg(pal::accent()))
             .child(div().absolute().left(relative(k)).ml(px(-14. * k)).top(px(4.)).size(px(14.)).rounded_full().bg(c(0xffffffff)).shadow(vec![BoxShadow { color: c(0x00000080), offset: point(px(0.), px(1.)), blur_radius: px(4.), spread_radius: px(0.), inset: false }]));
         self.track(id, body, cx, move |e, x, _, cx| set_to(e, min + (max - min) * x, cx))
@@ -514,17 +514,19 @@ impl Editor {
             .cursor_pointer()
             .child(div().absolute().inset_0().rounded(px(9.)).bg(shown))
             .child(div().absolute().top_0().bottom_0().left_0().w(px(20.)).rounded_l(px(9.)).bg(shown.alpha(1.)))
-            .child(div().absolute().inset_0().rounded(px(9.)).border_1().border_color(if open { pal::accent() } else { c(0xffffff33) }))
+            .child(div().absolute().inset_0().rounded(px(9.)).border_1().border_color(if open { pal::accent() } else { pal::ink(0x33) }))
             .on_click(cx.listener(move |e, ev: &ClickEvent, _, cx| {
                 e.hsv = rgb_to_hsv([v.0[0], v.0[1], v.0[2]]);
                 e.fields.remove("hex");
                 e.toggle_popup(&key, ev.position(), cx)
             }));
-        let pop = open.then(|| self.color_popup(v, set_to, w, cx));
+        // the window's own colors are always solid
+        let solid = id.starts_with("gui-");
+        let pop = open.then(|| self.color_popup(v, !solid, set_to, w, cx));
         div().relative().flex_none().child(button).children(pop).into_any_element()
     }
 
-    fn color_popup(&mut self, v: Color, set_to: Set<Color>, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn color_popup(&mut self, v: Color, with_alpha: bool, set_to: Set<Color>, w: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let [h, s, b] = self.hsv;
         let a = v.0[3];
         let pure = |h: f32| {
@@ -587,8 +589,8 @@ impl Editor {
             .p(px(7.))
             .child(area)
             .child(hue)
-            .child(alpha)
-            .child(div().flex().items_center().gap_2().child(div().flex_1().child(hex)).child(small(format!("{:.0}%", a as f32 / 2.55))))
+            .when(with_alpha, |d| d.child(alpha))
+            .child(div().flex().items_center().gap_2().child(div().flex_1().child(hex)).when(with_alpha, |d| d.child(small(format!("{:.0}%", a as f32 / 2.55)))))
             .into_any_element();
         self.popover(236., None, vec![body], cx)
     }
@@ -609,7 +611,7 @@ impl Editor {
             .flex_col()
             .flex_none()
             .rounded(px(13.))
-            .bg(c(0xffffff08))
+            .bg(pal::ink(0x08))
             .child(
                 div()
                     .id(name)

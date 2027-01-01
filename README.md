@@ -109,6 +109,7 @@ sh install.sh --service --sleep-hook   # optional: user service + turn the panel
   - Gauges and bars: value range, angles, thickness, and a color gradient driven by the value.
 - **Media ("upload")**: images, GIFs and videos (mp4, mkv, webm, mov…) as the background or as widgets. Drop files on the window and they are copied into the theme.
 - **Themes**: many themes, switched with one click. Duplicate, rename, export/import (a folder with `theme.json` plus its media). Three built-in themes are included.
+- **Window colors**: Settings → Appearance has ready-made colors, including a light one, and lets you pick the accent, background, panels and text. The themes on the LCD do not change.
 - **Languages**: the interface is in English (default) or Portuguese. Change it in Settings → General.
 
 ### Panel
@@ -116,7 +117,7 @@ sh install.sh --service --sleep-hook   # optional: user service + turn the panel
 - **Panel controls**: brightness, rotation 0/90/180/270, screen on/off, streaming on/off, automatic reconnection, and waking the screen (`power resume`) the way the official app does. Brightness and screen on/off are on the top bar; the rest is in Settings → LCD, which can also hide the panel's serial number and firmware version.
 - **MineCube 360**: four faces, each with its own theme, a live 3D Cube pane, boot and standby videos stored on the faces, and wrap-around videos. See [MineCube 360](#minecube-360).
 - **When nothing is streaming**: Settings → LCD chooses between the standby video and turning the screen off. The choice is stored on the panel. The moon button on the top bar turns the screen off either way.
-- **Videos on the TH360 V3 Ultra**: Settings → LCD → Screen videos replaces the boot and standby videos. See [Videos on the TH360](#videos-on-the-th360).
+- **Videos on the TH360 V3 Ultra**: the **Screen videos** button on the top bar replaces the boot and standby videos. See [Videos on the TH360](#videos-on-the-th360).
 
 ### Sensors
 
@@ -181,7 +182,7 @@ Close TT LCD Screen and SignalRGB first. ttlcd refuses to upload while either is
 
 In the editor:
 
-1. Open **Settings → LCD → Face videos**.
+1. Click **Face videos** on the top bar (also in Settings → LCD and Settings → Video).
 2. On a face's row, or the **All faces** row, click **Boot video** or **Standby video**. Pick one of:
    - **From a file...**: any MP4 that matches the video format below.
    - **TT videos**: the videos that come with TT LCD Screen, if it is installed.
@@ -266,7 +267,7 @@ The layout was set up on a cube mounted with its blank side facing down. A cube 
 
 The official app does not offer this, but the TH360 V3 Ultra accepts boot and standby videos of its own. The boot video plays once when the screen turns on. The standby video comes right after it, until the screen turns off or something streams to it.
 
-Open **Settings → LCD → Screen videos**, choose an MP4, and ttlcd sends it and restarts the screen. From the command line, with the editor closed:
+Click **Screen videos** on the top bar (also in Settings → LCD and Settings → Video), choose an MP4, and ttlcd sends it and restarts the screen. From the command line, with the editor closed:
 
 ```
 ttlcd-cli logo panel intro.mp4

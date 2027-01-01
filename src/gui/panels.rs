@@ -29,6 +29,34 @@ impl Editor {
             .child(sep())
             .child(self.tool("undo", icon::UNDO, t("Undo (Ctrl+Z)"), false, cx, |e, _, cx| e.undo(cx)).dim(!self.can_undo()))
             .child(self.tool("redo", icon::REDO, t("Redo (Ctrl+Y)"), false, cx, |e, _, cx| e.redo(cx)).dim(!self.can_redo()));
+        // its own button: nobody looks for the videos kept in the cooler inside the settings
+        let roomy = w.viewport_size().width >= px(1280.);
+        let calm = self.popup.is_none() && self.modal.is_none();
+        let videos = self.lcd_videos().map(|(name, ready)| {
+            div()
+                .id("lcd-videos")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(7.))
+                .h(px(30.))
+                .px(px(9.))
+                .rounded(px(9.))
+                .text_size(px(12.5))
+                .whitespace_nowrap()
+                .text_color(pal::dim())
+                .when(calm, |d| d.tooltip(look::tip(t("The boot and standby videos stored in the cooler"))))
+                .child(ic(icon::FILM, 16., pal::dim()))
+                .when(roomy, |d| d.child(name))
+                .when(!ready, |d| d.opacity(0.4))
+                .when(ready, |d| {
+                    d.cursor_pointer().hover(|s| s.bg(pal::hover())).on_click(cx.listener(|e, _, _, cx| {
+                        e.modal = Some(Modal::Videos);
+                        cx.notify()
+                    }))
+                })
+        });
+        let left = left.when_some(videos, |d, v| d.child(sep()).child(v));
         let tabs = self.cube_present().then(|| self.face_tabs(cx));
         let bright = div()
             .id("brightness")
@@ -77,7 +105,7 @@ impl Editor {
                 }))
                 .into_any_element()
         };
-        let rows = vec![
+        let mut rows = vec![
             row("m-new", icon::PLUS, t("New theme…"), "", |e, _| e.ask_name(Modal::NewTheme)),
             row("m-in", icon::IMPORT, t("Import theme…"), "", |e, cx| e.ask_import(cx)),
             row("m-out", icon::EXPORT, t("Export theme…"), "", |e, cx| e.ask_export(cx)),
@@ -89,6 +117,9 @@ impl Editor {
             look::menu_line().into_any_element(),
             row("m-quit", icon::CLOSE, t("Quit"), "", |e, cx| e.quit(false, cx)),
         ];
+        if let Some((name, true)) = self.lcd_videos() {
+            rows.insert(6, row("m-videos", icon::FILM, name, "", |e, _| e.modal = Some(Modal::Videos)));
+        }
         self.popover(240., None, rows, cx)
     }
 
@@ -231,9 +262,9 @@ impl Editor {
                         .rounded(px(12.))
                         .p(px(3.))
                         .border_2()
-                        .border_color(if on { pal::accent() } else { c(0xffffff14) })
+                        .border_color(if on { pal::accent() } else { pal::line() })
                         .bg(c(0x07080cff))
-                        .group_hover("theme", |s| if on { s } else { s.border_color(c(0xffffff40)) })
+                        .group_hover("theme", |s| if on { s } else { s.border_color(pal::ink(0x40)) })
                         .child(picture),
                 )
                 .child(div().px(px(3.)).truncate().text_size(px(11.5)).text_color(if on { pal::text() } else { pal::dim() }).child(if multi { faces::theme_title(&e.name) } else { e.name.clone() }))

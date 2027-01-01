@@ -93,6 +93,7 @@ pub fn run(settings: Settings, debug: bool) {
         // the program goes on without a window while it is in the tray
         cx.set_quit_mode(QuitMode::Explicit);
         field::bind(cx);
+        look::pal::set(&settings.gui_colors);
         look::pick_font(&cx.text_system().all_font_names());
         let editor = cx.new(|cx| Editor::new(settings, hub, faces, theme, dir, id, rx, tray_ok, cx));
         let e = editor.clone();

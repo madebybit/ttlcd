@@ -6,6 +6,8 @@ use super::facevideo;
 use super::look::{self, btn, ic, icon, pal, Tone};
 use crate::device::{Cmd, State};
 use crate::i18n::{self, t, tf};
+use crate::store::GuiColors;
+use crate::theme::Color;
 use crate::{autostart, store};
 use gpui::{prelude::*, *};
 use std::sync::atomic::Ordering;
@@ -13,6 +15,7 @@ use std::sync::atomic::Ordering;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Page {
     General,
+    Look,
     Lcd,
     Sensors,
     Editor,
@@ -20,14 +23,26 @@ pub enum Page {
     Keys,
     About,
 }
-const PAGES: [(Page, &str, &str); 7] = [
+const PAGES: [(Page, &str, &str); 8] = [
     (Page::General, "General", icon::GEAR),
+    (Page::Look, "Appearance", icon::PALETTE),
     (Page::Lcd, "LCD", icon::SCREEN),
     (Page::Sensors, "Sensors", icon::PULSE),
     (Page::Editor, "Editor", icon::GRID),
     (Page::Video, "Video", icon::FILM),
     (Page::Keys, "Shortcuts", icon::KEYS),
     (Page::About, "About", icon::INFO),
+];
+/// Ready-made colors of the window.
+pub const LOOKS: [(&str, GuiColors); 8] = [
+    ("Night blue", GuiColors::new(0x08090c, 0x111217, 0xf1f3f8, 0x29d3ff)),
+    ("Violet", GuiColors::new(0x0b0910, 0x15121d, 0xf3f0fa, 0xa98bff)),
+    ("Green", GuiColors::new(0x070b09, 0x101613, 0xeef6f1, 0x4ade80)),
+    ("Red", GuiColors::new(0x0c0808, 0x181112, 0xf8f0f0, 0xff6b6b)),
+    ("Orange", GuiColors::new(0x0c0a07, 0x17130e, 0xf8f4ee, 0xffa033)),
+    ("Gray", GuiColors::new(0x1b1c1f, 0x26282c, 0xf0f1f3, 0xd5d9e0)),
+    ("Black", GuiColors::new(0x000000, 0x0a0a0a, 0xffffff, 0xffffff)),
+    ("Light", GuiColors::new(0xe6e9ef, 0xffffff, 0x1b1e26, 0x0068b8)),
 ];
 const DATES: [&str; 8] = ["en_US", "en_GB", "pt_BR", "pt_PT", "es_ES", "fr_FR", "de_DE", "it_IT"];
 
@@ -57,7 +72,7 @@ fn item(name: &'static str, about: &str, control: AnyElement) -> AnyElement {
         .into_any_element()
 }
 /// Settings that belong together, in one box.
-fn group(items: Vec<AnyElement>) -> AnyElement {
+pub fn group(items: Vec<AnyElement>) -> AnyElement {
     let rows = items.into_iter().enumerate().map(|(i, x)| div().when(i > 0, |d| d.border_t_1().border_color(pal::line())).child(x));
     div().flex().flex_col().flex_none().rounded(px(14.)).bg(pal::raised()).border_1().border_color(pal::line()).children(rows).into_any_element()
 }
@@ -104,9 +119,10 @@ impl Editor {
                     cx.notify();
                 }))
         });
-        let nav = div().flex().flex_col().flex_none().gap(px(2.)).w(px(190.)).p(px(12.)).bg(pal::bg()).child(div().px(px(12.)).pt(px(6.)).pb(px(12.)).text_size(px(17.)).font_weight(FontWeight::BOLD).child(t("Settings"))).children(nav);
+        let nav = div().flex().flex_col().flex_none().gap(px(2.)).w(px(190.)).p(px(12.)).rounded_l(px(19.)).bg(pal::bg()).child(div().px(px(12.)).pt(px(6.)).pb(px(12.)).text_size(px(17.)).font_weight(FontWeight::BOLD).child(t("Settings"))).children(nav);
         let body = match page {
             Page::General => self.page_general(w, cx),
+            Page::Look => self.page_look(w, cx),
             Page::Lcd => self.page_lcd(w, cx),
             Page::Sensors => self.page_sensors(w, cx),
             Page::Editor => self.page_editor(w, cx),
@@ -167,6 +183,60 @@ impl Editor {
         ]
     }
 
+    fn page_look(&mut self, w: &mut Window, cx: Cx) -> Vec<AnyElement> {
+        let now = self.s.gui_colors;
+        let cards: Vec<AnyElement> = LOOKS.iter().enumerate().map(|(i, &(name, g))| {
+            let on = g == now;
+            let col = super::controls::to_hsla;
+            let bar = |x: Color, width: f32| div().h(px(5.)).w(px(width)).rounded_full().bg(col(x));
+            div()
+                .id(("look", i))
+                .flex()
+                .flex_col()
+                .gap(px(7.))
+                .w(px(139.))
+                .cursor_pointer()
+                .child(
+                    div()
+                        .p(px(9.))
+                        .rounded(px(11.))
+                        .border_2()
+                        .border_color(if on { pal::accent() } else { pal::line() })
+                        .bg(col(g.background))
+                        .child(div().flex().flex_col().gap(px(7.)).p(px(9.)).rounded(px(7.)).bg(col(g.panels)).child(bar(g.text, 54.)).child(bar(g.text, 34.).opacity(0.6)).child(bar(g.accent, 70.))),
+                )
+                .child(div().text_size(px(12.5)).text_color(if on { pal::text() } else { pal::dim() }).child(t(name)))
+                .on_click(cx.listener(move |e, _, _, cx| e.set_colors(g, cx)))
+                .into_any_element()
+        }).collect();
+        let ready = div().flex().flex_wrap().gap(px(12.)).p(px(16.)).children(cards).into_any_element();
+        type Part = fn(&mut GuiColors) -> &mut Color;
+        let parts: [(&str, &'static str, &str, Part); 4] = [
+            ("gui-accent", "Accent", "buttons, switches and what is selected", |g| &mut g.accent),
+            ("gui-bg", "Window background", "behind the panels", |g| &mut g.background),
+            ("gui-card", "Panels", "the cards, menus and this window", |g| &mut g.panels),
+            ("gui-text", "Text", "if it cannot be read on the panels, black or white is used", |g| &mut g.text),
+        ];
+        let mut rows = vec![];
+        for (id, name, about, part) in parts {
+            let mut g = now;
+            let v = *part(&mut g);
+            let pick = self.color(id, v, set(move |e: &mut Editor, v: Color, cx| {
+                let mut g = e.s.gui_colors;
+                *part(&mut g) = v.with_alpha(255);
+                e.set_colors(g, cx)
+            }), w, cx);
+            rows.push(item(t(name), t(about), pick));
+        }
+        vec![look::note(t("Colors of this window only; the themes on the LCD do not change.")).px(px(4.)).into_any_element(), group(vec![ready]), group(rows)]
+    }
+
+    fn set_colors(&mut self, g: GuiColors, cx: &mut Context<Self>) {
+        self.s.gui_colors = g;
+        pal::set(&g);
+        cx.notify();
+    }
+
     fn page_lcd(&mut self, w: &mut Window, cx: Cx) -> Vec<AnyElement> {
         let stream = self.on_off("s-out", self.engine.output_enabled.load(Ordering::Relaxed), set(|e, on, cx| e.set_output(on, cx)), cx);
         let bright = self.slider("s-bright", self.s.brightness as f32, Num::new(0., 100., 1.).suf("%"), set(|e, v: f32, cx| {
@@ -190,35 +260,49 @@ impl Editor {
         }), w, cx);
         image.push(item(t("JPEG quality"), t("higher is sharper and sends more data"), wides(q, 260.)));
         let mut power = vec![item(t("Stream to the LCD"), t("sends the theme to the cooler"), stream), item(t("Screen on"), t("turns the LCD on and off; themes are kept"), on)];
-        if let Some(now) = self.faces.iter().find_map(|f| f.dev.status().idle_standby) {
-            let cur = self.s.idle_standby.unwrap_or(now);
-            let c = self.choice("s-idle", &[(None, t("Standby video")), (None, t("Screen off"))], !cur as usize, set(move |e, i: usize, cx| {
-                let v = i == 0;
-                if v != cur {
-                    e.s.idle_standby = Some(v);
-                    for f in e.faces.iter() {
-                        f.dev.send(Cmd::IdleStandby(v));
-                    }
-                }
-                cx.notify()
-            }), cx);
-            power.push(item(t("When nothing is streaming"), t("what the LCD shows with this app closed"), wide(c, 260.)));
-        }
+        power.extend(self.idle_item(cx));
         let mut more = vec![];
-        let th360 = facevideo::is_th360(&self.faces);
-        if self.cube_present() || th360 {
-            let ready = !th360 || self.dev.status().state == State::Ready;
-            let b = btn("s-videos", Some(icon::FILM), t("Open"), Tone::Plain).when(!ready, |d| d.opacity(0.4)).when(ready, |d| {
-                d.on_click(cx.listener(|e, _, _, cx| {
-                    e.modal = Some(Modal::Videos);
-                    cx.notify()
-                }))
-            });
-            more.push(item(if th360 { t("Screen videos") } else { t("Face videos") }, t("the boot and standby videos stored in the cooler"), b.into_any_element()));
-        }
+        more.extend(self.lcd_videos_item(cx));
         let hide = self.on_off("s-hide", self.s.hide_device_id, set(|e, on, _| e.s.hide_device_id = on), cx);
         more.push(item(t("Hide the serial number"), t("also the firmware version; useful for screenshots"), hide));
         vec![group(power), group(image), group(more)]
+    }
+
+    /// Name of the boot and standby videos window, and whether it can open now. None when the
+    /// connected panel does not store videos.
+    pub fn lcd_videos(&self) -> Option<(&'static str, bool)> {
+        if facevideo::is_th360(&self.faces) {
+            return Some((t("Screen videos"), self.dev.status().state == State::Ready));
+        }
+        self.cube_present().then(|| (t("Face videos"), true))
+    }
+
+    /// What the panel shows with nothing streaming; None when it does not have the setting.
+    pub fn idle_item(&self, cx: Cx) -> Option<AnyElement> {
+        let now = self.faces.iter().find_map(|f| f.dev.status().idle_standby)?;
+        let cur = self.s.idle_standby.unwrap_or(now);
+        let c = self.choice("s-idle", &[(None, t("Standby video")), (None, t("Screen off"))], !cur as usize, set(move |e, i: usize, cx| {
+            let v = i == 0;
+            if v != cur {
+                e.s.idle_standby = Some(v);
+                for f in e.faces.iter() {
+                    f.dev.send(Cmd::IdleStandby(v));
+                }
+            }
+            cx.notify()
+        }), cx);
+        Some(item(t("When nothing is streaming"), t("what the LCD shows with this app closed"), wide(c, 260.)))
+    }
+
+    fn lcd_videos_item(&self, cx: Cx) -> Option<AnyElement> {
+        let (name, ready) = self.lcd_videos()?;
+        let b = btn("s-videos", Some(icon::FILM), t("Open"), Tone::Plain).when(!ready, |d| d.opacity(0.4)).when(ready, |d| {
+            d.on_click(cx.listener(|e, _, _, cx| {
+                e.modal = Some(Modal::Videos);
+                cx.notify()
+            }))
+        });
+        Some(item(name, t("the boot and standby videos stored in the cooler"), b.into_any_element()))
     }
 
     fn page_sensors(&mut self, w: &mut Window, cx: Cx) -> Vec<AnyElement> {
@@ -282,10 +366,12 @@ impl Editor {
         let pick = self.tool("s-pick", icon::FOLDER, t("Choose…"), false, cx, move |e, _, cx| e.pick_file(|| rfd::FileDialog::new().pick_file(), cx, move |e, p, cx| set_path(e, p.to_string_lossy().to_string(), cx)));
         let found = crate::ffmpeg_of(&self.s);
         let about = found.map(|p| tf("using {}", &[&p.display()])).unwrap_or(t("not found: videos will not play").into());
-        vec![
+        let mut page: Vec<AnyElement> = self.lcd_videos_item(cx).map(|i| group(vec![i])).into_iter().collect();
+        page.extend([
             group(vec![item("ffmpeg", &about, wides(vec![div().flex_1().min_w_0().child(f).into_any_element(), pick], 300.))]),
             look::note(t("ffmpeg plays the videos in themes. GIFs work without it.")).px(px(4.)).into_any_element(),
-        ]
+        ]);
+        page
     }
 
     fn page_about(&mut self, cx: Cx) -> Vec<AnyElement> {

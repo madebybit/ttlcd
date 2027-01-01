@@ -35,12 +35,39 @@ pub struct Settings {
     pub language: String,
     /// minimizing the editor hides it to the tray icon
     pub minimize_to_tray: bool,
+    /// colors of the editor window (the themes on the LCD have their own)
+    pub gui_colors: GuiColors,
     /// minimizing to the tray closes the editor and leaves only the light background process
     pub tray_saves_memory: bool,
     /// MineCube face label ("USB1".."USB4") -> theme id shown on that face
     pub face_themes: std::collections::BTreeMap<String, String>,
     /// the top bar leaves out the panel's serial number and firmware version
     pub hide_device_id: bool,
+}
+
+/// The colors of the editor window a person can pick; the other shades come from these.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GuiColors {
+    pub background: Color,
+    pub panels: Color,
+    pub text: Color,
+    pub accent: Color,
+}
+
+impl GuiColors {
+    pub const fn new(background: u32, panels: u32, text: u32, accent: u32) -> Self {
+        const fn c(v: u32) -> Color {
+            Color([(v >> 16) as u8, (v >> 8) as u8, v as u8, 255])
+        }
+        Self { background: c(background), panels: c(panels), text: c(text), accent: c(accent) }
+    }
+}
+
+impl Default for GuiColors {
+    fn default() -> Self {
+        Self::new(0x08090c, 0x111217, 0xf1f3f8, 0x29d3ff)
+    }
 }
 
 impl Default for Settings {
@@ -62,6 +89,7 @@ impl Default for Settings {
             cpu_sensor_asked: false,
             language: "en".into(),
             minimize_to_tray: true,
+            gui_colors: GuiColors::default(),
             tray_saves_memory: false,
             face_themes: Default::default(),
             hide_device_id: false,

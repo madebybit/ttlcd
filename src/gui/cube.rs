@@ -65,9 +65,6 @@ fn view_of(label: &str) -> (f32, f32) {
     }
 }
 
-/// Highlight colour of the chosen face.
-const MARK: [u8; 3] = [41, 211, 255];
-
 impl Default for CubeView {
     fn default() -> Self {
         Self { yaw: YAW, pitch: PITCH, clicked: Some("USB1"), target: None, all: false, picture: None, drawn: None, notes: vec![], area: Default::default() }
@@ -166,7 +163,7 @@ impl CubeView {
                 self.target = None;
             }
         }
-        let view = format!("{}|{}|{:?}|{}|{paused:?}", self.yaw, self.pitch, self.clicked, self.all);
+        let view = format!("{}|{}|{:?}|{}|{:?}|{paused:?}", self.yaw, self.pitch, self.clicked, self.all, pal::accent_rgb());
         let key = faces.iter().fold(view.clone(), |k, f| format!("{k}|{}", f.engine.preview.lock().unwrap().seq));
         if let Some((old, at)) = &self.drawn {
             // the faces' frames alone: ten times a second is enough
@@ -242,7 +239,7 @@ impl CubeView {
             let chosen = self.all || Some(label) == self.clicked;
             if chosen || label == front {
                 let dash = if chosen { None } else { StrokeDash::new(vec![12., 8.], 0.) };
-                pm.stroke_path(&path, &plain(MARK, 1.), &Stroke { width: if chosen { 5. } else { 3. }, dash, ..Default::default() }, Transform::identity(), None);
+                pm.stroke_path(&path, &plain(pal::accent_rgb(), 1.), &Stroke { width: if chosen { 5. } else { 3. }, dash, ..Default::default() }, Transform::identity(), None);
             }
         }
         Some(pm)

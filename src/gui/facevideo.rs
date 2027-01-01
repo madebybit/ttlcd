@@ -298,7 +298,8 @@ impl Editor {
 
     /// Button with the list of videos that can go to the faces of one row.
     fn video_menu(&mut self, id: &str, title: &'static str, slot: Slot, faces: Vec<(String, DeviceHandle)>, sets: bool, cx: &mut Context<Self>) -> AnyElement {
-        let working = self.face_videos.busy.load(Ordering::Relaxed);
+        // also off while the cooler is unplugged or restarting
+        let working = self.face_videos.busy.load(Ordering::Relaxed) || !self.lcd_videos().is_some_and(|v| v.1);
         let key = id.to_string();
         let button = btn(gpui::SharedString::from(key.clone()), Some(icon::FILM), title, Tone::Plain).when(working, |d| d.opacity(0.4)).when(!working, |d| d.on_click(cx.listener(move |e, ev: &ClickEvent, _, cx| e.toggle_popup(&key, ev.position(), cx))));
         let pop = self.is_open(id).then(|| {
@@ -338,7 +339,8 @@ impl Editor {
             if panel { vec![(logo::PANEL.to_string(), self.faces[0].dev.clone())] } else { self.faces.iter().filter(|f| !f.label.is_empty()).map(|f| (f.label.clone(), f.dev.clone())).collect() };
         let paused = !self.face_videos.paused.lock().unwrap().is_empty();
         let working = self.face_videos.busy.load(Ordering::Relaxed);
-        let busy = working || paused;
+        let away = !self.lcd_videos().is_some_and(|v| v.1);
+        let busy = working || paused || away;
         let mut b = vec![
             look::note(if panel { t("The boot video plays once when the screen turns on. The standby video comes after it, until the screen turns off or something streams to it. Sending one replaces the current one and restarts the screen.") } else { t("Boot plays once at power-on. Standby plays whenever nothing is streaming to the face: after the boot video, when this app or another one stops, and while the computer sleeps.") }).into_any_element(),
             look::note(t("Accepted: MP4, H.264 Main or High, 720x720 or 1920x1920, 30 fps or lower, AAC or no audio.")).into_any_element(),
@@ -386,6 +388,9 @@ impl Editor {
             b.push(div().flex().items_center().justify_between().gap(px(10.)).child(look::note(t("The faces are paused and show their standby video."))).child(resume).into_any_element());
         } else if working {
             b.push(look::note(if panel { t("Working; the LCD is paused meanwhile.") } else { t("Working; a face is paused while its file goes to it.") }).text_color(pal::accent()).into_any_element());
+        }
+        if let Some(i) = self.idle_item(cx) {
+            b.push(super::settings::group(vec![i]));
         }
         let lines = self.face_videos.log.lock().unwrap().clone();
         if !lines.is_empty() {

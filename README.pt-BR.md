@@ -109,6 +109,7 @@ sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar
   - medidores e barras com faixa, ângulos, espessura e gradiente de cor pelo valor.
 - **Mídia ("upload")**: imagens, GIFs e vídeos (mp4, mkv, webm, mov…) como fundo ou como widget. Arraste os arquivos para a janela; eles são copiados para dentro do tema.
 - **Temas**: vários temas, troca com um clique, duplicar, renomear, exportar/importar (pasta com `theme.json` e mídias). Vem com 3 temas prontos.
+- **Cores da janela**: Configurações → Aparência tem cores prontas, incluindo uma clara, e deixa você escolher o destaque, o fundo, os painéis e o texto. Os temas do LCD não mudam.
 - **Idiomas**: interface em inglês (padrão) e português — troque em Configurações → Geral.
 
 ### Painel
@@ -116,7 +117,7 @@ sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar
 - **Painel**: brilho, rotação 0/90/180/270, desligar/ligar a tela, transmissão liga/desliga, reconexão automática e acordar a tela (`power resume`) como o app oficial. Brilho e ligar/desligar a tela ficam na barra de cima; o resto fica em Configurações → LCD, onde também dá para esconder o número de série e a versão do firmware.
 - **MineCube 360**: quatro faces, cada uma com o próprio tema, painel com o cubo em 3D ao vivo, vídeos de início e de espera guardados nas faces e vídeos que dão a volta no cubo. Veja [MineCube 360](#minecube-360).
 - **Sem transmissão**: Configurações → LCD escolhe entre mostrar o vídeo de espera e apagar a tela. A escolha fica gravada no painel. O botão da lua, na barra de cima, apaga a tela nos dois casos.
-- **Vídeos no TH360 V3 Ultra**: Configurações → LCD → Vídeos da tela troca os vídeos de início e de espera. Veja [Vídeos no TH360](#vídeos-no-th360).
+- **Vídeos no TH360 V3 Ultra**: o botão **Vídeos da tela** na barra de cima troca os vídeos de início e de espera. Veja [Vídeos no TH360](#vídeos-no-th360).
 
 ### Sensores
 
@@ -183,7 +184,7 @@ Feche antes o TT LCD Screen e o SignalRGB. O ttlcd se recusa a enviar vídeos en
 
 No editor:
 
-1. Abra **Configurações → LCD → Vídeos das faces**.
+1. Clique em **Vídeos das faces** na barra de cima (também em Configurações → LCD e Configurações → Vídeo).
 2. Na linha de uma face, ou na linha **Todas as faces**, clique em **Vídeo de início** ou **Vídeo de espera** e escolha:
    - **De um arquivo...**: qualquer MP4 no formato descrito abaixo.
    - **Vídeos da TT**: os vídeos que vêm com o TT LCD Screen, se ele estiver instalado.
@@ -268,7 +269,7 @@ Essa disposição foi feita num cubo montado com o lado sem tela para baixo. Num
 
 O app oficial não oferece isso, mas o TH360 V3 Ultra aceita vídeos de início e de espera próprios. O de início toca uma vez quando a tela liga. O de espera vem logo depois, até a tela apagar ou algo ser transmitido para ela.
 
-Abra **Configurações → LCD → Vídeos da tela**, escolha um MP4, e o ttlcd envia o vídeo e reinicia a tela. Pela linha de comando, com o editor fechado:
+Clique em **Vídeos da tela** na barra de cima (também em Configurações → LCD e Configurações → Vídeo), escolha um MP4, e o ttlcd envia o vídeo e reinicia a tela. Pela linha de comando, com o editor fechado:
 
 ```
 ttlcd-cli logo panel intro.mp4

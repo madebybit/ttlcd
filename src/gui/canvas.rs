@@ -445,7 +445,7 @@ impl Editor {
         look::card()
             .relative()
             .size_full()
-            .bg(c(0x0b0d12ff))
+            .bg(pal::canvas())
             .child(
                 div()
                     .id("canvas")

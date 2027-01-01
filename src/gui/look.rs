@@ -6,27 +6,156 @@ pub fn c(rgba: u32) -> Hsla {
     gpui::rgba(rgba).into()
 }
 
-/// The window's palette. The two accents are the ends of the ring in the app icon.
+/// The window's palette: four colors picked in Settings, and the shades made out of them.
 pub mod pal {
     use super::{c, Hsla};
-    macro_rules! colors { ($($name:ident = $v:expr;)*) => { $(pub fn $name() -> Hsla { c($v) })* } }
-    colors! {
-        bg = 0x08090cff;
-        card = 0x111217ff;
-        raised = 0x1a1c23ff;
-        popup = 0x181a21ff;
-        field = 0xffffff0d;
-        hover = 0xffffff14;
-        press = 0xffffff21;
-        line = 0xffffff14;
-        text = 0xf1f3f8ff;
-        dim = 0xa7adbcff;
-        faint = 0x747b8cff;
-        accent = 0x29d3ffff;
-        on_accent = 0x04212bff;
-        ok = 0x50dc94ff;
-        warn = 0xffc24bff;
-        bad = 0xff7a6bff;
+    use crate::store::GuiColors;
+    use crate::theme::Color;
+    use std::sync::RwLock;
+
+    #[derive(Clone, Copy)]
+    struct Shades {
+        bg: u32,
+        card: u32,
+        raised: u32,
+        popup: u32,
+        canvas: u32,
+        text: u32,
+        dim: u32,
+        faint: u32,
+        accent: u32,
+        accent_over: u32,
+        on_accent: u32,
+        ok: u32,
+        warn: u32,
+        bad: u32,
+        /// White on dark panels, black on light ones: lines and fields are this color, faded.
+        ink: u32,
+    }
+
+    /// Shades of the default colors. The two accents are the ends of the ring in the app icon.
+    const DEFAULT: Shades = Shades {
+        bg: 0x08090cff,
+        card: 0x111217ff,
+        raised: 0x1a1c23ff,
+        popup: 0x181a21ff,
+        canvas: 0x0b0d12ff,
+        text: 0xf1f3f8ff,
+        dim: 0xa7adbcff,
+        faint: 0x747b8cff,
+        accent: 0x29d3ffff,
+        accent_over: 0x6fe2ffff,
+        on_accent: 0x04212bff,
+        ok: 0x50dc94ff,
+        warn: 0xffc24bff,
+        bad: 0xff7a6bff,
+        ink: 0xffffff00,
+    };
+    static NOW: RwLock<Shades> = RwLock::new(DEFAULT);
+
+    fn mix(a: Color, b: Color, k: f32) -> Color {
+        let m = |i: usize| (a.0[i] as f32 + (b.0[i] as f32 - a.0[i] as f32) * k).round() as u8;
+        Color([m(0), m(1), m(2), 255])
+    }
+    fn light(x: Color) -> f32 {
+        let l = |i: usize| (x.0[i] as f32 / 255.).powf(2.2);
+        0.2126 * l(0) + 0.7152 * l(1) + 0.0722 * l(2)
+    }
+    /// WCAG contrast, from 1 (same color) to 21.
+    pub fn contrast(a: Color, b: Color) -> f32 {
+        let (a, b) = (light(a), light(b));
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+    fn readable_on(x: Color) -> Color {
+        if contrast(Color::WHITE, x) > contrast(Color::BLACK, x) { Color::WHITE } else { Color::BLACK }
+    }
+
+    fn shades(g: &GuiColors) -> Shades {
+        if *g == GuiColors::default() {
+            return DEFAULT;
+        }
+        let u = |x: Color| u32::from_be_bytes([x.0[0], x.0[1], x.0[2], 255]);
+        let ink = readable_on(g.panels);
+        let dark = ink == Color::WHITE;
+        // text nobody can read would also hide the way back to other colors
+        let text = if contrast(g.text, g.panels) < 2.5 || contrast(g.text, g.background) < 1.5 { ink } else { g.text };
+        let state = |v: u32| {
+            let [r, gr, b, _] = v.to_be_bytes();
+            u(mix(Color([r, gr, b, 255]), Color::BLACK, if dark { 0. } else { 0.42 }))
+        };
+        Shades {
+            bg: u(g.background),
+            card: u(g.panels),
+            raised: u(mix(g.panels, ink, if dark { 0.045 } else { 0.025 })),
+            popup: u(mix(g.panels, ink, if dark { 0.035 } else { 0. })),
+            canvas: u(mix(g.background, g.panels, 0.35)),
+            text: u(text),
+            dim: u(mix(g.panels, text, 0.7)),
+            faint: u(mix(g.panels, text, 0.52)),
+            accent: u(g.accent),
+            accent_over: u(mix(g.accent, ink, 0.2)),
+            on_accent: u(mix(readable_on(g.accent), g.accent, 0.08)),
+            ok: state(DEFAULT.ok),
+            warn: state(DEFAULT.warn),
+            bad: state(DEFAULT.bad),
+            ink: u(ink) & 0xffffff00,
+        }
+    }
+
+    pub fn set(g: &GuiColors) {
+        *NOW.write().unwrap() = shades(g);
+    }
+
+    macro_rules! solid { ($($name:ident)*) => { $(pub fn $name() -> Hsla { c(NOW.read().unwrap().$name) })* } }
+    solid! { bg card raised popup canvas text dim faint accent accent_over on_accent ok warn bad }
+
+    pub fn accent_rgb() -> [u8; 3] {
+        let [r, g, b, _] = NOW.read().unwrap().accent.to_be_bytes();
+        [r, g, b]
+    }
+    /// Lines, fields and everything laid over a panel; `alpha` from 0 to 255.
+    pub fn ink(alpha: u8) -> Hsla {
+        c(NOW.read().unwrap().ink | alpha as u32)
+    }
+    pub fn field() -> Hsla {
+        ink(0x0d)
+    }
+    pub fn hover() -> Hsla {
+        ink(0x14)
+    }
+    pub fn press() -> Hsla {
+        ink(0x21)
+    }
+    pub fn line() -> Hsla {
+        ink(0x14)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{contrast, shades, Color, GuiColors};
+
+        fn col(v: u32) -> Color {
+            let [r, g, b, a] = v.to_be_bytes();
+            Color([r, g, b, a])
+        }
+
+        #[test]
+        fn ready_made_colors_are_readable() {
+            for (name, g) in crate::gui::settings::LOOKS {
+                let s = shades(&g);
+                assert!(contrast(col(s.text), col(s.card)) > 7., "{name}: text");
+                assert!(contrast(col(s.dim), col(s.raised)) > 4., "{name}: dim");
+                assert!(contrast(col(s.on_accent), col(s.accent)) > 4., "{name}: accent");
+            }
+        }
+
+        #[test]
+        fn unreadable_text_is_replaced() {
+            for c in [0x000000, 0xffffff, 0x808080, 0x2040c0] {
+                let s = shades(&GuiColors::new(c, c, c, c));
+                assert!(contrast(col(s.text), col(s.card)) > 4., "{c:06x}");
+            }
+        }
     }
 }
 
@@ -173,8 +302,8 @@ pub enum Tone {
 
 pub fn btn(id: impl Into<ElementId>, icon: Option<&str>, text: impl Into<SharedString>, tone: Tone) -> Stateful<Div> {
     let (bg, fg, over) = match tone {
-        Tone::Plain => (pal::press(), pal::text(), c(0xffffff30)),
-        Tone::Main => (pal::accent(), pal::on_accent(), c(0x6fe2ffff)),
+        Tone::Plain => (pal::press(), pal::text(), pal::ink(0x30)),
+        Tone::Main => (pal::accent(), pal::on_accent(), pal::accent_over()),
         Tone::Danger => (pal::bad().opacity(0.16), pal::bad(), pal::bad().opacity(0.26)),
     };
     div()
@@ -206,7 +335,7 @@ pub fn switch(on: bool) -> Div {
         .h(px(21.))
         .p(px(3.))
         .rounded_full()
-        .bg(if on { pal::accent() } else { c(0xffffff2b) })
+        .bg(if on { pal::accent() } else { pal::ink(0x2b) })
         .when(on, |d| d.justify_end())
         .child(div().size(px(15.)).rounded_full().bg(if on { pal::on_accent() } else { c(0xffffffff) }))
 }
