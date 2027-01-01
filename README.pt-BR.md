@@ -115,6 +115,7 @@ sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar
 
 - **Painel**: brilho, rotação 0/90/180/270, desligar/ligar a tela, transmissão liga/desliga, reconexão automática e acordar a tela (`power resume`) como o app oficial. Em Configurações → Barra de cima dá para esconder o número de série e a versão do firmware.
 - **MineCube 360**: quatro faces, cada uma com o próprio tema, painel com o cubo em 3D ao vivo, vídeos de início e de espera guardados nas faces e vídeos que dão a volta no cubo. Veja [MineCube 360](#minecube-360).
+- **Vídeo de início no TH360 V3 Ultra**: Painel → Vídeo de início troca o vídeo que toca quando a tela liga. Veja [Vídeo de início no TH360](#vídeo-de-início-no-th360).
 
 ### Sensores
 
@@ -262,6 +263,21 @@ Essa disposição foi feita num cubo montado com o lado sem tela para baixo. Num
 
 </details>
 
+## Vídeo de início no TH360
+
+O app oficial não oferece isso, mas o TH360 V3 Ultra aceita um vídeo de início próprio. Abra **Painel → Vídeo de início**, escolha um MP4, e o ttlcd envia o vídeo e reinicia a tela. Pela linha de comando, com o editor fechado:
+
+```
+ttlcd-cli logo panel intro.mp4
+ttlcd-cli reboot panel
+```
+
+- O formato do vídeo é o mesmo do MineCube: veja "Colocar vídeos no cubo" em [MineCube 360](#minecube-360), que também traz um comando do ffmpeg para converter qualquer vídeo.
+- Testado em um TH360 V3 Ultra (firmware V1.0.6), pela linha de comando no Linux e com um vídeo de 5 segundos. Use por sua conta e risco.
+- O ttlcd não tem um comando para restaurar o vídeo original; para trocar um vídeo de início, envie outro.
+- O painel parece guardar vídeos de início separados para 0°/180° e 90°/270°. Se você mudar a rotação, pode ser preciso enviar o vídeo de novo.
+- A imagem de espera pode piscar por um instante depois do vídeo de início. O ttlcd não muda o vídeo de espera do TH360.
+
 ## Linha de comando
 
 ```
@@ -273,7 +289,7 @@ ttlcd ctl suspend|resume|reload|quit
 ttlcd --lang en|pt            idioma da interface
 ```
 
-Comandos do MineCube. `<face>` é `front`, `right`, `top`, `left` ou `all`:
+Comandos do MineCube. `<face>` é `front`, `right`, `top`, `left` ou `all`. `logo` e `reboot` também aceitam `panel`, para o TH360 V3 Ultra:
 
 ```
 ttlcd logo <face> <video.mp4>      define o vídeo de início

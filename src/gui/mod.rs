@@ -805,6 +805,10 @@ impl App {
                         self.face_videos.open = true;
                         ui.close_menu();
                     }
+                    if facevideo::is_th360(&self.faces) && ui.add_enabled(self.dev.status().state == State::Ready, egui::Button::new(t("🎞 Boot video..."))).clicked() {
+                        self.face_videos.open = true;
+                        ui.close_menu();
+                    }
                 });
                 ui.menu_button(t("Help"), |ui| {
                     if ui.button(t("Shortcuts and tips")).clicked() { self.show_help = true; ui.close_menu(); }

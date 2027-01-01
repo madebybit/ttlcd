@@ -115,6 +115,7 @@ sh install.sh --service --sleep-hook   # optional: user service + turn the panel
 
 - **Panel controls**: brightness, rotation 0/90/180/270, screen on/off, streaming on/off, automatic reconnection, and waking the screen (`power resume`) the way the official app does. Settings → Top bar can hide the panel's serial number and firmware version.
 - **MineCube 360**: four faces, each with its own theme, a live 3D Cube pane, boot and standby videos stored on the faces, and wrap-around videos. See [MineCube 360](#minecube-360).
+- **Boot video on the TH360 V3 Ultra**: Panel → Boot video replaces the video that plays when the screen turns on. See [Boot video on the TH360](#boot-video-on-the-th360).
 
 ### Sensors
 
@@ -260,6 +261,21 @@ The layout was set up on a cube mounted with its blank side facing down. A cube 
 
 </details>
 
+## Boot video on the TH360
+
+The official app does not offer this, but the TH360 V3 Ultra accepts a boot video of its own. Open **Panel → Boot video**, choose an MP4, and ttlcd sends it and restarts the screen. From the command line, with the editor closed:
+
+```
+ttlcd-cli logo panel intro.mp4
+ttlcd-cli reboot panel
+```
+
+- The video format is the same as on the MineCube: see "Putting videos on the cube" under [MineCube 360](#minecube-360), which also has an ffmpeg command to convert any video.
+- Tested on one TH360 V3 Ultra (firmware V1.0.6), with the command line on Linux and a 5-second video. Use it at your own risk.
+- ttlcd has no command to restore the original video; to replace a boot video, send another one.
+- The panel seems to keep separate boot videos for 0°/180° and 90°/270°. If you change the rotation, you may need to send the video again.
+- The standby image may flash for an instant after the boot video. ttlcd does not change the standby video on the TH360.
+
 ## Command line
 
 ```
@@ -271,7 +287,7 @@ ttlcd ctl suspend|resume|reload|quit
 ttlcd --lang en|pt            interface language
 ```
 
-MineCube commands. `<face>` is `front`, `right`, `top`, `left` or `all`:
+MineCube commands. `<face>` is `front`, `right`, `top`, `left` or `all`. `logo` and `reboot` also take `panel`, for the TH360 V3 Ultra:
 
 ```
 ttlcd logo <face> <video.mp4>      set the boot video

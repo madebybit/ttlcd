@@ -85,6 +85,18 @@ Nomes de comando que aparecem no app, mas cujo formato não foi observado: `reco
 
 `brightness: 0` indica painel dormindo. O app então manda `power resume` antes de `realtimeDisplay`.
 
+### Vídeo de início (envio `logo`)
+
+O app oficial não oferece. Foi descoberto no MineCube 360 e depois testado em um TH360 V3 Ultra (`2348`, rotação 90°):
+
+1. `conn`: espere `bootFinish` 1 e leia `degree`. O arquivo se chama `logo_0.mp4` em 0/180° e `logo_1.mp4` em 90/270°.
+2. `transport {"type":"logo","fileSize":<bytes>,"fileName":"logo_1.mp4"}`: a resposta traz `"state":"success"`.
+3. Envie o arquivo nos mesmos blocos `0x5C` das imagens (seção 2). O painel responde ao último com 200 e `AckNumber=0`.
+4. `transported {"fileName":"logo_1.mp4","md5":"<hex>"}`, uma única vez.
+5. `reboot {"enable":true}`: o painel sai do USB, volta em uns 9 s e toca o vídeo novo.
+
+No TH360, `space` caiu de 78700 para 78668 depois de um arquivo de 39.540 bytes, o que sugere que ele conta KB.
+
 ## 2. Blocos de imagem em tempo real (`0x5C`)
 
 Depois de `realtimeDisplay {"enable":true}`, cada imagem é um **JPEG 720×720** (baseline, 4:2:0;

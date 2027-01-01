@@ -1,4 +1,5 @@
 //! "Face videos" window: set each MineCube face's boot and standby video, and restart faces.
+//! On a TH360 V3 Ultra the same window is "Boot video", with that one video only.
 //!
 //! Videos come from a file or from the 720x720 videos TT's own app installs. TT's four-part
 //! sets (one video per face, named ..._Left/_Mid/_Right/_Top or left/center/right/top) can be
@@ -7,7 +8,7 @@
 //! A face is paused (its connection closed) while a file goes to it, because nothing else may
 //! write to a face during a transfer, then reconnected.
 
-use crate::device::{Cmd, DeviceHandle};
+use crate::device::{Cmd, DeviceHandle, TH360_PID};
 use crate::faces::{face_name, face_title, Face};
 use crate::i18n::{t, t_dyn, tf};
 use crate::logo::{self, Slot};
@@ -105,7 +106,7 @@ fn file_label(p: &Path) -> String {
 /// because `run` matches on them; text that is not known stays as it is.
 fn log_text(line: &str) -> String {
     let Some((face, msg)) = line.split_once(": ") else { return line.to_string() };
-    let Some(label) = ["USB1", "USB2", "USB3", "USB4"].into_iter().find(|l| face_name(l) == face) else { return line.to_string() };
+    let Some(label) = ["USB1", "USB2", "USB3", "USB4", logo::PANEL].into_iter().find(|l| face_name(l) == face) else { return line.to_string() };
     let msg = if let Some(e) = msg.strip_prefix("failed: ") {
         tf("failed: {}", &[&t_dyn(e)])
     } else if let Some(s) = msg.strip_prefix("back online after ") {
@@ -120,6 +121,11 @@ fn log_text(line: &str) -> String {
     format!("{}: {msg}", face_title(label))
 }
 
+/// Is `faces` a lone TH360 V3 Ultra? Its boot video is the only one that can be replaced.
+pub fn is_th360(faces: &[Face]) -> bool {
+    matches!(faces, [f] if f.label.is_empty() && f.dev.status().pid == TH360_PID)
+}
+
 impl FaceVideos {
     /// Labels of the faces paused to show their standby video.
     pub fn paused_labels(&self) -> Vec<String> {
@@ -132,16 +138,20 @@ impl FaceVideos {
             return;
         }
         let library = self.library.get_or_insert_with(load_library);
-        let targets: Vec<(String, DeviceHandle)> =
-            faces.iter().filter(|f| !f.label.is_empty()).map(|f| (f.label.clone(), f.dev.clone())).collect();
+        let panel = is_th360(faces);
+        let targets: Vec<(String, DeviceHandle)> = if panel {
+            vec![(logo::PANEL.to_string(), faces[0].dev.clone())]
+        } else {
+            faces.iter().filter(|f| !f.label.is_empty()).map(|f| (f.label.clone(), f.dev.clone())).collect()
+        };
         let mut open = self.open;
         let paused = !self.paused.lock().unwrap().is_empty();
         let working = self.busy.load(Ordering::Relaxed);
         let busy = working || paused;
         let mut start: Option<(Action, Vec<Task>)> = None;
         let mut resume = false;
-        egui::Window::new(t("Face videos")).open(&mut open).resizable(false).default_width(640.0).show(ctx, |ui| {
-            ui.label(t("Boot plays once at power-on. Standby plays whenever nothing is streaming to the face: after the boot video, when this app or another one stops, and while the computer sleeps."));
+        egui::Window::new(if panel { t("Boot video") } else { t("Face videos") }).open(&mut open).resizable(false).default_width(640.0).show(ctx, |ui| {
+            ui.label(if panel { t("The boot video plays once when the screen turns on. Sending one replaces the current one and restarts the screen.") } else { t("Boot plays once at power-on. Standby plays whenever nothing is streaming to the face: after the boot video, when this app or another one stops, and while the computer sleeps.") });
             ui.label(RichText::new(t("Accepted: MP4, H.264 Main or High, 720x720 or 1920x1920, 30 fps or lower, AAC or no audio.")).weak());
             if library.files.is_empty() {
                 ui.label(RichText::new(t("TT's own videos were not found, so only files can be chosen.")).weak());
@@ -158,6 +168,9 @@ impl FaceVideos {
                     let is_all = all && row == targets.len();
                     ui.label(RichText::new(name).strong());
                     for (slot, title) in [(Slot::Boot, t("Boot video")), (Slot::Standby, t("Standby video"))] {
+                        if panel && slot == Slot::Standby {
+                            continue;
+                        }
                         ui.add_enabled_ui(!working, |ui| {
                             ui.menu_button(title, |ui| {
                                 let same = |file: PathBuf| -> Vec<Task> {
@@ -228,7 +241,7 @@ impl FaceVideos {
             } else if busy {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(t("Working; a face is paused while its file goes to it."));
+                    ui.label(if panel { t("Working; the LCD is paused meanwhile.") } else { t("Working; a face is paused while its file goes to it.") });
                 });
             }
             let lines = self.log.lock().unwrap().clone();

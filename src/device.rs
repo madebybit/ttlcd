@@ -13,6 +13,8 @@ pub const VENDOR: u16 = 0x264a;
 /// 0x22c5 = MineCube 360 Ultra face (720x720), one HID device per face, verified.
 pub const KNOWN_PIDS: [u16; 7] = [0x2348, 0x2347, 0x234c, 0x234d, 0x2350, 0x2351, 0x22c5];
 pub const MINECUBE_PID: u16 = 0x22c5;
+/// TH360 V3 Ultra: the single panel whose boot video can be replaced, verified.
+pub const TH360_PID: u16 = 0x2348;
 
 /// Face labels ("USB1".."USB4") of every MineCube face present, sorted. Each face is its own
 /// HID device and its product string ("ThermalTake USB1 Device") names the face.
@@ -40,6 +42,8 @@ pub enum State {
 #[derive(Debug, Clone)]
 pub struct Status {
     pub state: State,
+    /// Product id of the panel last opened (0 before the first one).
+    pub pid: u16,
     pub serial: String,
     pub firmware: String,
     pub props: Option<serde_json::Value>,
@@ -58,7 +62,7 @@ impl Status {
 
 impl Default for Status {
     fn default() -> Self {
-        Self { state: State::Searching, serial: String::new(), firmware: String::new(), props: None, message: String::new(), fps: 0.0, send_ms: 0.0, frame_kb: 0.0 }
+        Self { state: State::Searching, pid: 0, serial: String::new(), firmware: String::new(), props: None, message: String::new(), fps: 0.0, send_ms: 0.0, frame_kb: 0.0 }
     }
 }
 
@@ -309,7 +313,9 @@ impl Worker {
         self.log(&format!("open {} pid {:04x} sn {}", d.path, d.product_id, d.serial));
         let dev = HidDevice::open(&d.path).map_err(|e| format!("open {}: {e}", d.path))?;
         self.conn = Some(Conn { dev, pid: d.product_id, reader: p::FrameReader::default(), seq: 0 });
-        self.status.lock().unwrap().serial = d.serial.clone();
+        let mut st = self.status.lock().unwrap();
+        st.serial = d.serial.clone();
+        st.pid = d.product_id;
         Ok(())
     }
 

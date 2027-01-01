@@ -83,6 +83,18 @@ There is also a file upload (headers `FileName`, `FileBlockId`, `FileSize`, `Con
 
 `brightness: 0` means the panel is asleep. The app then sends `power resume` before `realtimeDisplay`.
 
+### Boot video (`logo` transfer)
+
+Not offered by the official app. Worked out on the MineCube 360 and then tested on one TH360 V3 Ultra (`2348`, rotation 90°):
+
+1. `conn`: wait for `bootFinish` 1 and read `degree`. The file name is `logo_0.mp4` at 0/180° and `logo_1.mp4` at 90/270°.
+2. `transport {"type":"logo","fileSize":<bytes>,"fileName":"logo_1.mp4"}`: the reply body has `"state":"success"`.
+3. Send the file in the same `0x5C` blocks as the images (section 2). The panel answers the last one with 200 and `AckNumber=0`.
+4. `transported {"fileName":"logo_1.mp4","md5":"<hex>"}`, sent once.
+5. `reboot {"enable":true}`: the panel leaves USB, comes back in about 9 s and plays the new video.
+
+On the TH360, `space` fell from 78700 to 78668 after a 39,540-byte file, which suggests it counts KB.
+
 ## 2. Real-time image blocks (`0x5C`)
 
 After `realtimeDisplay {"enable":true}`, each image is a **720×720 JPEG** (baseline, 4:2:0; the app produces ~35–40 KB)
