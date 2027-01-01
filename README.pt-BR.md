@@ -144,6 +144,7 @@ sh install.sh --service --sleep-hook   # opcional: serviço de usuário + apagar
 - **Serviço**: `ttlcd --headless` transmite sem janela; pode iniciar com o sistema; ao fechar o editor, pode continuar em segundo plano.
 - **Ícone na bandeja** (como Steam/Discord): minimizar o editor manda ele para a bandeja. Clique no ícone para voltar; botão direito tem "Abrir editor", "Desligar/ligar tela" e "Sair". O ícone também aparece no modo segundo plano. Para gastar menos memória, ligue Configurações → Geral → "Economizar memória ao minimizar": o editor fecha e só o tema continua rodando.
 - **Instância única**: abrir o editor com o serviço rodando faz o serviço ceder o painel. `ttlcd ctl suspend|resume|reload|quit` controla a instância em execução.
+- **Atualização automática**: uma vez por dia, o ttlcd pergunta ao GitHub qual é a versão mais nova e baixa. O editor instala quando você o fecha, ou na hora com o botão **Atualizar** na barra de cima. Em segundo plano, o ttlcd instala e reinicia sozinho. Para desligar, use Configurações → Geral → "Atualizar automaticamente"; o botão "Procurar agora" continua funcionando. Cada arquivo baixado é conferido com o SHA-256 que o GitHub publica, e nada sobre você ou o seu computador é enviado. Cópias compiladas do código só avisam que existe uma versão nova.
 
 ## MineCube 360
 
