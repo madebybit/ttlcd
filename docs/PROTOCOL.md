@@ -93,6 +93,8 @@ Not offered by the official app. Worked out on the MineCube 360 and then tested 
 4. `transported {"fileName":"logo_1.mp4","md5":"<hex>"}`, sent once.
 5. `reboot {"enable":true}`: the panel leaves USB, comes back in about 9 s and plays the new video.
 
+The standby video goes the same way with `"type":"suspend"` and `suspend_0.mp4` / `suspend_1.mp4`. With the files sent at 90°, the TH360 showed its original standby after the rotation was set to 0°, and the new one again back at 90°.
+
 On the TH360, `space` fell from 78700 to 78668 after a 39,540-byte file, which suggests it counts KB.
 
 ## 2. Real-time image blocks (`0x5C`)

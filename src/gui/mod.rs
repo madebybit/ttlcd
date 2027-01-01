@@ -805,7 +805,7 @@ impl App {
                         self.face_videos.open = true;
                         ui.close_menu();
                     }
-                    if facevideo::is_th360(&self.faces) && ui.add_enabled(self.dev.status().state == State::Ready, egui::Button::new(t("🎞 Boot video..."))).clicked() {
+                    if facevideo::is_th360(&self.faces) && ui.add_enabled(self.dev.status().state == State::Ready, egui::Button::new(t("🎞 Screen videos..."))).clicked() {
                         self.face_videos.open = true;
                         ui.close_menu();
                     }

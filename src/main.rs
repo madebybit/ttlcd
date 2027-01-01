@@ -77,7 +77,7 @@ Usage:
   ttlcd themes               list installed themes
   ttlcd sensors              show detected sensors
   ttlcd logo <face> <file>   set a face's boot video (front|right|top|left|all, MP4)
-  ttlcd logo panel <file>    set the boot video of the TH360 V3 Ultra (MP4)
+  ttlcd logo|standby panel <file>  set the boot or standby video of the TH360 V3 Ultra (MP4)
   ttlcd standby <face> <file>  set a face's standby video (front|right|top|left|all)
   ttlcd reboot <face>        restart a face, or the TH360 (front|right|top|left|all|panel)
   ttlcd sync <face>          restart the standby video on faces in step (front|right|top|left|all)
@@ -99,7 +99,7 @@ Uso:
   ttlcd themes               lista temas instalados
   ttlcd sensors              mostra os sensores detectados
   ttlcd logo <face> <arquivo>  define o vídeo de início de uma face (front|right|top|left|all, MP4)
-  ttlcd logo panel <arquivo>  define o vídeo de início do TH360 V3 Ultra (MP4)
+  ttlcd logo|standby panel <arquivo>  define o vídeo de início ou de espera do TH360 V3 Ultra (MP4)
   ttlcd standby <face> <arquivo>  define o vídeo de espera de uma face (front|right|top|left|all)
   ttlcd reboot <face>        reinicia uma face, ou o TH360 (front|right|top|left|all|panel)
   ttlcd sync <face>          recomeça juntos os vídeos de espera das faces (front|right|top|left|all)
@@ -373,7 +373,7 @@ fn main() {
         }
         Some("reboot") => {
             let pos: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-            let Some(labels) = pos.get(1).and_then(|f| logo::boot_labels(f)) else {
+            let Some(labels) = pos.get(1).and_then(|f| logo::video_labels(f)) else {
                 say_err!("usage: ttlcd-cli reboot <front|right|top|left|all|panel>");
                 std::process::exit(2)
             };
@@ -395,9 +395,8 @@ fn main() {
                 say_err!("usage: ttlcd-cli {c} <front|right|top|left|all> <video.mp4>");
                 std::process::exit(2)
             };
-            // the TH360 ("panel") takes a boot video only
-            let Some(labels) = (if c == "logo" { logo::boot_labels(face) } else { logo::face_labels(face) }) else {
-                say_err!("unknown face {face}: use front, right, top, left or all{}", if c == "logo" { ", or panel for the TH360" } else { "" });
+            let Some(labels) = logo::video_labels(face) else {
+                say_err!("unknown face {face}: use front, right, top, left or all, or panel for the TH360");
                 std::process::exit(2)
             };
             if ipc::send("ping").is_some() {

@@ -95,6 +95,8 @@ O app oficial não oferece. Foi descoberto no MineCube 360 e depois testado em u
 4. `transported {"fileName":"logo_1.mp4","md5":"<hex>"}`, uma única vez.
 5. `reboot {"enable":true}`: o painel sai do USB, volta em uns 9 s e toca o vídeo novo.
 
+O vídeo de espera vai do mesmo jeito, com `"type":"suspend"` e `suspend_0.mp4` / `suspend_1.mp4`. Com os arquivos enviados em 90°, o TH360 mostrou a espera original depois que a rotação foi para 0°, e a nova de volta em 90°.
+
 No TH360, `space` caiu de 78700 para 78668 depois de um arquivo de 39.540 bytes, o que sugere que ele conta KB.
 
 ## 2. Blocos de imagem em tempo real (`0x5C`)

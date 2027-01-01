@@ -1,4 +1,4 @@
-//! Custom boot and standby videos for one MineCube face, and the boot video of the TH360 V3 Ultra.
+//! Custom boot and standby videos for one MineCube face, and for the TH360 V3 Ultra.
 //!
 //! Boot: a "logo" transport is stored in /media/logo/<slot>/ and, once confirmed, the face
 //! plays logo_<n>.mp4 from there at power-on instead of its built-in video.
@@ -27,8 +27,8 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// Label of the TH360 V3 Ultra, the only single-panel cooler these uploads may talk to. Only
-/// its boot video has been tested, so standby and sync do not accept it.
+/// Label of the TH360 V3 Ultra, the only single-panel cooler these uploads may talk to. `sync`
+/// does not accept it: there is nothing to line up, and it was never tried there.
 pub const PANEL: &str = "panel";
 
 /// Does this HID device answer to `label`? Cube faces match by the USBn name in their product
@@ -82,8 +82,8 @@ pub fn face_labels(arg: &str) -> Option<Vec<&'static str>> {
     face_label(arg).map(|l| vec![l])
 }
 
-/// Like `face_labels`, plus "panel" for the TH360: the targets of the boot video and restart.
-pub fn boot_labels(arg: &str) -> Option<Vec<&'static str>> {
+/// Like `face_labels`, plus "panel" for the TH360: the targets of the videos and restart.
+pub fn video_labels(arg: &str) -> Option<Vec<&'static str>> {
     if arg.eq_ignore_ascii_case(PANEL) {
         return Some(vec![PANEL]);
     }
@@ -506,9 +506,9 @@ mod tests {
         assert!(m(0x22c5, "LCD USB1", "USB1"));
         assert!(!m(0x2348, "LCD USB1", "USB1"));
         assert!(!m(0x2350, "x", PANEL));
-        assert_eq!(super::boot_labels("panel"), Some(vec![PANEL]));
-        assert_eq!(super::boot_labels("all"), super::face_labels("all"));
-        // standby, sync and "all" never select the panel
+        assert_eq!(super::video_labels("panel"), Some(vec![PANEL]));
+        assert_eq!(super::video_labels("all"), super::face_labels("all"));
+        // sync and "all" never select the panel
         assert!(super::face_labels("panel").is_none() && !super::face_labels("all").unwrap().contains(&PANEL));
     }
 
