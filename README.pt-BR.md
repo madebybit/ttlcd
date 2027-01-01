@@ -44,7 +44,7 @@ Baixe em **[Releases](https://github.com/madebybit/ttlcd/releases/latest)**. Os 
 | Pacote | Conteúdo |
 |---|---|
 | `ttlcd-…-windows-x64-setup.exe` | **Instalador do Windows**: os mesmos arquivos do zip, atalho no menu Iniciar, opção de iniciar com o Windows e desinstalador |
-| `ttlcd-…-windows-x64.zip` | `ttlcd.exe`, `ffmpeg.exe` (vídeos) e `sensores/` (LibreHardwareMonitor, para a temperatura da CPU) |
+| `ttlcd-…-windows-x64.zip` | `ttlcd.exe`, `ttlcd-cli.exe` (comandos), `ffmpeg.exe` (vídeos) e `sensores/` (LibreHardwareMonitor, para a temperatura da CPU) |
 | `ttlcd-…-x86_64.AppImage` | **Linux, arquivo único**: `ttlcd` + `ffmpeg`. É só dar permissão de execução e abrir |
 | `ttlcd-…-linux-x64.tar.gz` | `ttlcd`, `ffmpeg` e o instalador (atalho no menu, regra udev, serviço) |
 

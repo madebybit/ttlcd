@@ -1,5 +1,5 @@
 # Builds the release archives:
-#   dist/ttlcd-<ver>-windows-x64.zip   ttlcd.exe + ffmpeg.exe + sensores/ (LibreHardwareMonitor) + licenses
+#   dist/ttlcd-<ver>-windows-x64.zip   ttlcd.exe + ttlcd-cli.exe + ffmpeg.exe + sensores/ (LibreHardwareMonitor) + licenses
 #   dist/ttlcd-<ver>-linux-x64.tar.gz  ttlcd + ffmpeg + installer files + licenses
 # Needs: vendor/windows/{ffmpeg.exe,sensores/}, vendor/linux/ffmpeg, and both binaries already built:
 #   cargo build --release
@@ -14,7 +14,7 @@ $common = @("$root\README.md", "$root\README.pt-BR.md", "$root\LICENSE", "$root\
 # Windows
 $w = "$dist\ttlcd-$ver-windows-x64"
 New-Item -ItemType Directory -Force "$w\LICENSES", "$w\docs" | Out-Null
-Copy-Item "$root\target\release\ttlcd.exe", "$root\vendor\windows\ffmpeg.exe" $w
+Copy-Item "$root\target\release\ttlcd.exe", "$root\target\release\ttlcd-cli.exe", "$root\vendor\windows\ffmpeg.exe" $w
 Copy-Item -Recurse "$root\vendor\windows\sensores" "$w\sensores"
 Copy-Item $common $w
 Copy-Item "$root\LICENSES\*" "$w\LICENSES"

@@ -1,6 +1,6 @@
 ; Windows installer for ttlcd (Inno Setup 6).
 ; Build: packaging\make-installer.ps1  (or: ISCC.exe /DAppVersion=x.y.z packaging\windows\ttlcd.iss)
-; Needs target\release\ttlcd.exe and vendor\windows\{ffmpeg.exe,sensores\}.
+; Needs target\release\{ttlcd.exe,ttlcd-cli.exe} and vendor\windows\{ffmpeg.exe,sensores\}.
 ;
 ; Installs per user (no admin) in %LOCALAPPDATA%\Programs\ttlcd; the setup can also install for
 ; all users. "Start with Windows" writes the same HKCU Run value ("ttlcd") that the checkbox in
@@ -60,6 +60,7 @@ Name: "desktop"; Description: "{cm:Desktop}"; GroupDescription: "{cm:Extra}"; Fl
 
 [Files]
 Source: "{#Root}\..\target\release\ttlcd.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Root}\..\target\release\ttlcd-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\..\vendor\windows\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\..\vendor\windows\sensores\*"; DestDir: "{app}\sensores"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "ttlcd.ico"; DestDir: "{app}"
@@ -105,6 +106,7 @@ begin
     Exec(Dir + '\ttlcd.exe', 'ctl quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(800);
   Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ttlcd.exe');
+  Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM ttlcd-cli.exe');
   if not Exec0(ExpandConstant('{sys}\taskkill.exe'), '/F /IM LibreHardwareMonitor.exe') then
     ShellExec('runas', ExpandConstant('{sys}\taskkill.exe'), '/F /IM LibreHardwareMonitor.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;

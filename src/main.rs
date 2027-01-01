@@ -97,6 +97,12 @@ Uso:
   ttlcd info                 handshake e propriedades do painel
   ttlcd themes               lista temas instalados
   ttlcd sensors              mostra os sensores detectados
+  ttlcd logo <face> <arquivo>  define o vídeo de início de uma face (front|right|top|left|all, MP4)
+  ttlcd standby <face> <arquivo>  define o vídeo de espera de uma face (front|right|top|left|all)
+  ttlcd reboot <face>        reinicia uma face (front|right|top|left|all)
+  ttlcd sync <face>          recomeça juntos os vídeos de espera das faces (front|right|top|left|all)
+  ttlcd split <cubo.mp4> <pasta>  divide um vídeo de cubo aberto (2160x1440: Top acima de Front,
+                             Left | Front | Right) em front/right/top/left.mp4 (requer ffmpeg)
   ttlcd render ID saida.png  renderiza um tema em PNG (teste)
   ttlcd ctl suspend|resume|reload|quit   controla a instância em execução
 
@@ -539,5 +545,14 @@ fn main() {
         }
         None if CLI => say!("{}", help_text()),
         _ => gui::run(settings, debug),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn help_lists_the_same_commands_in_both_languages() {
+        let cmds = |h: &str| -> Vec<String> { h.lines().filter_map(|l| l.strip_prefix("  ttlcd ")).map(|l| l.split_whitespace().next().unwrap_or("").to_string()).filter(|c| !matches!(c.as_str(), "open" | "abre")).collect() };
+        assert_eq!(cmds(super::HELP_EN), cmds(super::HELP_PT));
     }
 }
