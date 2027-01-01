@@ -3,6 +3,8 @@
 //! second. The level field is not checked: size and frame rate are checked directly. An audio
 //! track is optional; when present it must be AAC.
 
+use crate::i18n::{t, tf};
+
 /// One parsed box: its type and the bytes after its header.
 struct Atom<'a> {
     kind: [u8; 4],
@@ -208,53 +210,52 @@ fn esds_object_type(esds: &[u8]) -> Option<u8> {
 
 fn check_inner(data: &[u8]) -> Result<Vec<String>, String> {
     if data.get(4..8) != Some(b"ftyp") {
-        return Err("not an MP4 file".into());
+        return Err(t("not an MP4 file").into());
     }
     let top = atoms(data)?;
     let brand = top[0].body.get(0..4).unwrap_or(b"????");
     if brand == b"qt  " {
-        return Err("QuickTime .mov file (needs MP4)".into());
+        return Err(t("QuickTime .mov file (needs MP4)").into());
     }
     let moov = top.iter().find(|a| &a.kind == b"moov").ok_or("missing moov box")?.body;
     let mut problems = Vec::new();
     let mut video = 0;
     for a in atoms(moov)?.into_iter().filter(|a| &a.kind == b"trak") {
-        let t = track(a.body)?;
-        match &t.handler {
+        let trk = track(a.body)?;
+        match &trk.handler {
             b"vide" => {
                 video += 1;
-                let (fmt, entry) = sample_entry(t.stbl)?;
+                let (fmt, entry) = sample_entry(trk.stbl)?;
                 if &fmt != b"avc1" {
-                    problems.push(format!("video codec {} (needs H.264 avc1)", String::from_utf8_lossy(&fmt)));
+                    problems.push(tf("video codec {} (needs H.264 avc1)", &[&String::from_utf8_lossy(&fmt)]));
                     continue;
                 }
                 let (w, h) = (be16(entry, 24).unwrap_or(0), be16(entry, 26).unwrap_or(0));
                 if (w, h) != (720, 720) && (w, h) != (1920, 1920) {
-                    problems.push(format!("size {w}x{h} (needs 720x720 or 1920x1920)"));
+                    problems.push(tf("size {}x{} (needs 720x720 or 1920x1920)", &[&w, &h]));
                 }
                 let avcc = child(entry.get(78..).ok_or("short avc1 entry")?, b"avcC")?.ok_or("missing avcC box")?;
                 let profile = *avcc.get(1).ok_or("short avcC box")?;
                 if profile != 77 && profile != 100 {
-                    problems.push(format!("H.264 profile {profile} (needs Main 77 or High 100)"));
+                    problems.push(tf("H.264 profile {} (needs Main 77 or High 100)", &[&profile]));
                 }
                 let sps_len = be16(avcc, 6).ok_or("short avcC box")? as usize;
                 let sps = avcc.get(8..8 + sps_len).ok_or("short avcC box")?;
                 match sps_format(sps) {
                     Some((1, 8, 8)) => {}
-                    Some((c, l, _)) => problems.push(format!(
+                    Some((c, l, _)) => problems.push(tf(
                         "pixel format chroma {} {}-bit (needs 4:2:0 8-bit, yuv420p)",
-                        ["4:0:0", "4:2:0", "4:2:2", "4:4:4"].get(c as usize).unwrap_or(&"?"),
-                        l
+                        &[["4:0:0", "4:2:0", "4:2:2", "4:4:4"].get(c as usize).unwrap_or(&"?"), &l],
                     )),
-                    None => problems.push("unreadable H.264 parameters".into()),
+                    None => problems.push(t("unreadable H.264 parameters").into()),
                 }
-                let fps = average_fps(t.stbl, t.timescale)?;
+                let fps = average_fps(trk.stbl, trk.timescale)?;
                 if fps > 30.05 {
-                    problems.push(format!("{fps:.2} frames per second (needs 30 or lower)"));
+                    problems.push(tf("{} frames per second (needs 30 or lower)", &[&format!("{fps:.2}")]));
                 }
             }
             b"soun" => {
-                let (fmt, entry) = sample_entry(t.stbl)?;
+                let (fmt, entry) = sample_entry(trk.stbl)?;
                 let aac = &fmt == b"mp4a"
                     && entry
                         .get(28..)
@@ -262,14 +263,14 @@ fn check_inner(data: &[u8]) -> Result<Vec<String>, String> {
                         .and_then(esds_object_type)
                         == Some(0x40);
                 if !aac {
-                    problems.push(format!("audio codec {} is not AAC (needs AAC or no audio)", String::from_utf8_lossy(&fmt)));
+                    problems.push(tf("audio codec {} is not AAC (needs AAC or no audio)", &[&String::from_utf8_lossy(&fmt)]));
                 }
             }
             _ => {}
         }
     }
     if video != 1 {
-        problems.push(format!("{video} video tracks (needs exactly 1)"));
+        problems.push(tf("{} video tracks (needs exactly 1)", &[&video]));
     }
     Ok(problems)
 }

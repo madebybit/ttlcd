@@ -263,14 +263,14 @@ impl CubeView {
         }
         // under the square: the side turned most toward the viewer on the left, the chosen side
         // on the right
-        let chosen = if self.all { Some(crate::i18n::t("All").to_string()) } else { self.clicked.map(crate::faces::face_name) };
+        let chosen = if self.all { Some(crate::i18n::t("All").to_string()) } else { self.clicked.map(crate::faces::face_title) };
         let (row, _) = ui.allocate_exact_size(Vec2::new(side, 18.0), Sense::hover());
         let font = egui::FontId::proportional(14.0);
         let names = ui.painter_at(row);
         if !self.all && self.clicked == Some(facing_now) {
-            names.text(row.center(), egui::Align2::CENTER_CENTER, format!("{} {}", crate::i18n::t("Facing and selected:"), crate::faces::face_name(facing_now)), font, MARK);
+            names.text(row.center(), egui::Align2::CENTER_CENTER, format!("{} {}", crate::i18n::t("Facing and selected:"), crate::faces::face_title(facing_now)), font, MARK);
         } else {
-            names.text(row.left_center(), egui::Align2::LEFT_CENTER, format!("{} {}", crate::i18n::t("Facing:"), crate::faces::face_name(facing_now)), font.clone(), MARK);
+            names.text(row.left_center(), egui::Align2::LEFT_CENTER, format!("{} {}", crate::i18n::t("Facing:"), crate::faces::face_title(facing_now)), font.clone(), MARK);
             if let Some(c) = chosen {
                 names.text(row.right_center(), egui::Align2::RIGHT_CENTER, format!("{} {}", crate::i18n::t("Selected:"), c), font, MARK);
             }

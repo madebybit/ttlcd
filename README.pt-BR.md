@@ -8,7 +8,7 @@ Também funciona com o **Thermaltake MineCube 360 Ultra ARGB**, um cooler com qu
 > **Testado apenas com o Thermaltake TH360 V3 Ultra** (LCD na bomba, USB `264a:2348`, 720×720, firmware V1.0.6) e com o **Thermaltake MineCube 360 Ultra ARGB** (quatro faces de LCD, USB `264a:22c5`, 720×720 cada, firmware V1.0.10). O MineCube só foi testado no Windows.
 > Outros water coolers e painéis da Thermaltake suportados pelo TT LCD Screen podem usar o mesmo protocolo, mas **não foram testados**. Use por sua conta e risco; relatos de resultado são bem-vindos nas Issues.
 
-![O editor com o painel Cube](docs/images/editor.png)
+![O editor com o painel Cubo](docs/images/editor.png)
 
 Editor e transmissor para o LCD do water cooler Thermaltake (USB `264a:2348`, 720×720), escrito em Rust.
 É um binário único: ~7 MB no Windows e ~11 MB no Linux, sem instalador e sem runtime.
@@ -33,7 +33,7 @@ O protocolo USB foi obtido por engenharia reversa do app oficial e está documen
 - **Mídia ("upload")**: imagens, GIFs e vídeos (mp4, mkv, webm, mov…) como fundo ou como widget. Arraste os arquivos para a janela; eles são copiados para dentro do tema.
 - **Idiomas**: interface em inglês (padrão) e português — troque em Configurações → Idioma.
 - **Temas**: vários temas, troca com um clique, duplicar, renomear, exportar/importar (pasta com `theme.json` e mídias). Vem com 3 temas prontos.
-- **Painel**: brilho, rotação 0/90/180/270, desligar/ligar a tela, transmissão liga/desliga, reconexão automática e acordar a tela (`power resume`) como o app oficial. Em Configurações → Top bar dá para esconder o número de série e a versão do firmware.
+- **Painel**: brilho, rotação 0/90/180/270, desligar/ligar a tela, transmissão liga/desliga, reconexão automática e acordar a tela (`power resume`) como o app oficial. Em Configurações → Barra de cima dá para esconder o número de série e a versão do firmware.
 - **MineCube 360**: quatro faces, cada uma com o próprio tema, painel com o cubo em 3D ao vivo, vídeos de início e de espera guardados nas faces e vídeos que dão a volta no cubo. Veja [MineCube 360](#minecube-360).
 - **Sensores**: CPU (uso total e por núcleo, frequência), RAM, swap, rede, discos e GPU NVIDIA (temperatura, uso, VRAM, potência, ventoinha, clocks).
   - Linux: tudo do hwmon (temperaturas, ventoinhas, bomba, potência, tensões, GPU AMD).
@@ -44,58 +44,58 @@ O protocolo USB foi obtido por engenharia reversa do app oficial e está documen
 
 ## MineCube 360
 
-O MineCube 360 Ultra ARGB tem quatro faces com LCD de 720×720 no bloco da bomba. Cada face é um aparelho USB separado. O ttlcd encontra as quatro e dá a elas o nome da posição no cubo: **Front** (frente), **Right** (direita), **Top** (topo) e **Left** (esquerda).
+O MineCube 360 Ultra ARGB tem quatro faces com LCD de 720×720 no bloco da bomba. Cada face é um aparelho USB separado. O ttlcd encontra as quatro e dá a elas o nome da posição no cubo: **Frente**, **Direita**, **Topo** e **Esquerda**.
 
-Os botões e janelas do MineCube ainda aparecem em inglês, mesmo com a interface em português. Por isso os nomes abaixo estão como na tela.
+Nos comandos, as faces usam os nomes em inglês: `front`, `right`, `top` e `left`. As imagens abaixo mostram a interface em inglês.
 
 ### Faces e temas
 
-As abas na barra de cima escolhem a face que você está editando. A aba de uma face (Front, Right, Top ou Left) edita só aquela face; **All** edita todas de uma vez.
+As abas na barra de cima escolhem a face que você está editando. A aba de uma face (Frente, Direita, Topo ou Esquerda) edita só aquela face; **Todas** edita todas de uma vez.
 
 Cada face mostra o próprio tema, e editar no cubo nunca altera os temas comuns, como Clock ou Minimal:
 
 - Escolher um tema numa aba mostra esse tema nas faces da aba. Nada é copiado.
-- A primeira edição cria uma cópia para a aba: "Clock (Front)" na aba de uma face, "Clock (All)" na aba All. A edição vai para a cópia, então o tema comum e as outras faces continuam como estavam.
+- A primeira edição cria uma cópia para a aba: "Clock (Frente)" na aba Frente, "Clock (Todas)" na aba Todas. A edição vai para a cópia, então o tema comum e as outras faces continuam como estavam. No arquivo do tema, o nome fica em inglês, como "Clock (Front)".
 - A lista de temas mostra os temas comuns e as cópias da aba atual. Para apagar uma cópia, apague-a na aba dela.
 - Ao iniciar, o ttlcd apaga as cópias que nenhuma face mostra e que são idênticas a outro tema.
 
 Cada face mantém a rotação que a Thermaltake definiu para a posição dela, por isso o controle de rotação não aparece no MineCube.
 
-### Painel Cube
+### Painel Cubo
 
-O painel Cube, no alto do painel esquerdo, mostra um cubo 3D com a imagem ao vivo de cada face, na posição em que ela fica no cooler.
+O painel Cubo, no alto do painel esquerdo, mostra um cubo 3D com a imagem ao vivo de cada face, na posição em que ela fica no cooler.
 
 - Arraste para girar o cubo. Duplo clique volta à posição inicial.
 - Clique num lado, ou na aba de uma face, para selecionar essa face. O cubo gira para mostrá-la.
-- O lado selecionado tem contorno verde contínuo, e o lado virado para você, tracejado. Na aba All, todos os lados visíveis que têm tela ficam contornados.
+- O lado selecionado tem contorno verde contínuo, e o lado virado para você, tracejado. Na aba Todas, todos os lados visíveis que têm tela ficam contornados.
 - A linha embaixo do cubo diz qual lado está virado para você e qual está selecionado, num nome só quando são o mesmo.
-- Uma face pausada no vídeo de espera aparece escura, com a marca "standby".
+- Uma face pausada no vídeo de espera aparece escura, com a marca "em espera".
 
-O painel Cube, as abas das faces, o item Painel → Face videos e a janela Face videos só aparecem quando o ttlcd é aberto com o cubo conectado, e somem uns 5 segundos depois que o cubo para de responder. Se você conectar o cubo com o ttlcd já aberto, feche e abra o ttlcd de novo.
+O painel Cubo, as abas das faces, o item Painel → Vídeos das faces e a janela Vídeos das faces só aparecem quando o ttlcd é aberto com o cubo conectado, e somem uns 5 segundos depois que o cubo para de responder. Se você conectar o cubo com o ttlcd já aberto, feche e abra o ttlcd de novo.
 
 ### Colocar vídeos no cubo
 
 Cada face guarda dois vídeos próprios:
 
-- **Boot** (início) toca uma vez quando o cubo liga.
-- **Standby** (espera) toca sempre que nada está sendo transmitido para a face: depois do vídeo de início, quando o ttlcd ou outro programa para de transmitir e enquanto o computador dorme.
+- **Início** toca uma vez quando o cubo liga.
+- **Espera** toca sempre que nada está sendo transmitido para a face: depois do vídeo de início, quando o ttlcd ou outro programa para de transmitir e enquanto o computador dorme.
 
 Feche antes o TT LCD Screen e o SignalRGB. O ttlcd se recusa a enviar vídeos enquanto um deles transmite para as faces, porque os quadros deles corromperiam o envio.
 
-![A janela Face videos](docs/images/face-videos.png)
+![A janela Vídeos das faces](docs/images/face-videos.png)
 
 No editor:
 
-1. Abra **Painel → Face videos**.
-2. Na linha de uma face, ou na linha **All faces**, clique em **Boot video** ou **Standby video** e escolha:
-   - **From a file...**: qualquer MP4 no formato descrito abaixo.
-   - **TT videos**: os vídeos que vêm com o TT LCD Screen, se ele estiver instalado.
-   - **TT four-face sets** (só na linha All faces): os conjuntos da TT, com um vídeo para cada face.
-3. Espere aparecer "file stored" no registro embaixo dos botões.
-   - Depois de enviar um vídeo **standby**, as faces ficam pausadas para o vídeo novo aparecer na hora. Clique em **Resume streaming** para voltar aos seus temas.
-   - Depois de enviar um vídeo **boot**, as faces reiniciam juntas, tocam o vídeo novo uma vez e voltam ao que estavam fazendo.
+1. Abra **Painel → Vídeos das faces**.
+2. Na linha de uma face, ou na linha **Todas as faces**, clique em **Vídeo de início** ou **Vídeo de espera** e escolha:
+   - **De um arquivo...**: qualquer MP4 no formato descrito abaixo.
+   - **Vídeos da TT**: os vídeos que vêm com o TT LCD Screen, se ele estiver instalado.
+   - **Conjuntos da TT (quatro faces)** (só na linha Todas as faces): os conjuntos da TT, com um vídeo para cada face.
+3. Espere aparecer "arquivo guardado" no registro embaixo dos botões.
+   - Depois de enviar um vídeo de **espera**, as faces ficam pausadas para o vídeo novo aparecer na hora. Clique em **Voltar a transmitir** para voltar aos seus temas.
+   - Depois de enviar um vídeo de **início**, as faces reiniciam juntas, tocam o vídeo novo uma vez e voltam ao que estavam fazendo.
 
-**Restart** reinicia a face, ou as quatro juntas na linha All faces. **Sync standby** (linha All faces) recomeça o vídeo de espera em todas as faces no mesmo instante e deixa as faces pausadas, para alinhar um vídeo que dá a volta no cubo.
+**Reiniciar** reinicia a face, ou as quatro juntas na linha Todas as faces. **Sincronizar espera** (linha Todas as faces) recomeça o vídeo de espera em todas as faces no mesmo instante e deixa as faces pausadas, para alinhar um vídeo que dá a volta no cubo.
 
 Pela linha de comando, com o editor fechado:
 
@@ -116,8 +116,8 @@ O `ttlcd-cli split` corta um vídeo montado como um cubo aberto nos quatro víde
 
 ![Disposição do cubo aberto](docs/images/wrap-layout.png)
 
-- A linha de baixo é Left, Front, Right, da esquerda para a direita, olhando o cubo de frente.
-- Top fica acima de Front. A borda de baixo dele é a que encosta em Front.
+- A linha de baixo é Esquerda, Frente, Direita, da esquerda para a direita, olhando o cubo de frente.
+- Topo fica acima de Frente. A borda de baixo dele é a que encosta em Frente.
 - Todos os quadros ficam em pé, como vistos de frente.
 - Os cantos vazios são ignorados.
 
@@ -138,19 +138,19 @@ Essa disposição foi feita num cubo montado com o lado sem tela para baixo. Num
 
 - Ao ligar, cada face toca o vídeo de início e depois o de espera.
 - Enquanto um programa transmite para uma face, ela mostra a transmissão. Quando a transmissão para, o vídeo de espera recomeça.
-- Cada face repete o vídeo de espera por conta própria, então faces que começam em momentos diferentes vão se desencontrando. Mesmo reiniciando as quatro, uma pode começar cerca de um segundo atrasada. O **Sync standby** (ou `ttlcd-cli sync all`) alinha de novo: mostra preto por um instante em todas as faces e recomeça os quatro vídeos no mesmo momento.
+- Cada face repete o vídeo de espera por conta própria, então faces que começam em momentos diferentes vão se desencontrando. Mesmo reiniciando as quatro, uma pode começar cerca de um segundo atrasada. O **Sincronizar espera** (ou `ttlcd-cli sync all`) alinha de novo: mostra preto por um instante em todas as faces e recomeça os quatro vídeos no mesmo momento.
 
 ### O que o ttlcd envia ao cubo
 
 - **Transmissão:** quadros JPEG ao vivo, brilho e ligar/desligar a tela, como o TT LCD Screen.
-- **Vídeos:** os envios de início e de espera, e o reinício da face usado pelo Restart e depois de enviar um vídeo de início.
+- **Vídeos:** os envios de início e de espera, e o reinício da face usado pelo Reiniciar e depois de enviar um vídeo de início.
 - **Nunca:** atualização de firmware, recuperação, teste de fábrica, exclusão de mídia ou mudança na rotação de uma face.
 
 ### Limites conhecidos
 
 - O MineCube só foi testado no Windows.
 - Adicionar uma imagem ou vídeo a um tema comum na aba de uma face copia o arquivo para a pasta do tema comum antes de criar a cópia da aba. O tema comum não muda, mas a pasta dele fica com o arquivo sem uso.
-- O painel Cube não consegue tocar o vídeo de espera de uma face pausada, por isso desenha a face escura.
+- O painel Cubo não consegue tocar o vídeo de espera de uma face pausada, por isso desenha a face escura.
 - A disposição dos vídeos que dão a volta vale para um cubo montado com o lado sem tela para baixo.
 
 ## Download
@@ -259,7 +259,7 @@ src/split.rs      corta um vídeo de cubo aberto nos quatro vídeos das faces
 src/render/       renderizador (tiny-skia + ab_glyph), mídia (imagem, GIF, vídeo via ffmpeg)
 src/engine.rs     ritmo de quadros por prazo, JPEG com qualidade adaptativa, prévia
 src/sensors/      sysinfo, hwmon, NVML, LibreHardwareMonitor, HWiNFO, biblioteca de sensores do TT LCD Screen
-src/gui/          editor (egui): canvas, propriedades, camadas, temas, painel Cube, janela Face videos
+src/gui/          editor (egui): canvas, propriedades, camadas, temas, painel Cubo, janela Vídeos das faces
 src/i18n.rs       inglês / português
 ```
 

@@ -383,6 +383,73 @@ static PT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         ("empty GIF", "GIF vazio"),
         ("invalid size", "tamanho inválido"),
         ("invalid format", "formato inválido"),
+        // ---- MineCube
+        ("Cube", "Cubo"),
+        ("Front face", "Frente"),
+        ("Right face", "Direita"),
+        ("Top face", "Topo"),
+        ("Left face", "Esquerda"),
+        ("All", "Todas"),
+        ("All faces", "Todas as faces"),
+        ("Click a face to edit it; drag to turn the cube; double-click resets the view.", "Clique numa face para editá-la; arraste para girar o cubo; duplo clique volta à posição inicial."),
+        ("not connected", "não conectada"),
+        ("standby", "em espera"),
+        ("no picture yet", "sem imagem ainda"),
+        ("Facing and selected:", "À vista e selecionada:"),
+        ("Facing:", "À vista:"),
+        ("Selected:", "Selecionada:"),
+        ("The faces show different themes: pick a theme to put it on all four", "As faces mostram temas diferentes: escolha um tema para colocar nas quatro"),
+        ("Top bar", "Barra de cima"),
+        ("hide serial number and firmware version", "esconder número de série e versão do firmware"),
+        ("paused for a file upload", "pausada para envio de arquivo"),
+        ("reconnecting", "reconectando"),
+        ("🎞 Face videos...", "🎞 Vídeos das faces..."),
+        ("Face videos", "Vídeos das faces"),
+        ("Boot plays once at power-on. Standby plays whenever nothing is streaming to the face: after the boot video, when this app or another one stops, and while the computer sleeps.", "O vídeo de início toca uma vez ao ligar. O de espera toca sempre que nada está sendo transmitido para a face: depois do vídeo de início, quando este ou outro programa para de transmitir e enquanto o computador dorme."),
+        ("Accepted: MP4, H.264 Main or High, 720x720 or 1920x1920, 30 fps or lower, AAC or no audio.", "Aceita: MP4, H.264 Main ou High, 720x720 ou 1920x1920, até 30 fps, áudio AAC ou sem áudio."),
+        ("TT's own videos were not found, so only files can be chosen.", "Os vídeos da TT não foram encontrados, então só dá para escolher arquivos."),
+        ("Positions (left, center, right, top)", "Posições (esquerda, centro, direita, topo)"),
+        ("Boot video", "Vídeo de início"),
+        ("Standby video", "Vídeo de espera"),
+        ("From a file...", "De um arquivo..."),
+        ("MP4 video", "Vídeo MP4"),
+        ("TT four-face sets", "Conjuntos da TT (quatro faces)"),
+        ("TT videos", "Vídeos da TT"),
+        ("Restart", "Reiniciar"),
+        ("Sync standby", "Sincronizar espera"),
+        ("Restart the standby video on every face at the same moment and keep the faces paused so it stays on screen.", "Recomeça o vídeo de espera em todas as faces no mesmo instante e deixa as faces pausadas, para ele continuar na tela."),
+        ("The faces are paused and show their standby video.", "As faces estão pausadas e mostram o vídeo de espera."),
+        ("Resume streaming", "Voltar a transmitir"),
+        ("Working; a face is paused while its file goes to it.", "Trabalhando; cada face fica pausada enquanto recebe o arquivo."),
+        // ---- MineCube: log lines of the Face videos window
+        ("refused: {} does not match the face format: {}", "recusado: {} não está no formato das faces: {}"),
+        ("refused: {}: {}", "recusado: {}: {}"),
+        ("refused: {} is running and streams to the faces; exit it from the tray first", "recusado: {} está aberto e transmite para as faces; feche-o pela bandeja antes"),
+        ("failed: {}", "falhou: {}"),
+        ("the face did not pause", "a face não pausou"),
+        ("did not come back within 60 s", "não voltou em 60 s"),
+        ("no answer", "sem resposta"),
+        ("timeout", "tempo esgotado"),
+        ("restarting", "reiniciando"),
+        ("standby restarted", "vídeo de espera recomeçado"),
+        ("back online after {}", "voltou depois de {}"),
+        ("file stored in {}", "arquivo guardado em {}"),
+        ("sent {} blocks", "{} blocos enviados"),
+        ("custom boot video set; it plays at the next power-on", "vídeo de início definido; toca na próxima vez que ligar"),
+        ("custom standby video set; it plays whenever nothing is streaming to the face", "vídeo de espera definido; toca sempre que nada está sendo transmitido para a face"),
+        // ---- MineCube: video format problems
+        ("video does not match the face format: {}", "o vídeo não está no formato das faces: {}"),
+        ("face {} failed: {}", "face {} falhou: {}"),
+        ("not an MP4 file", "não é um arquivo MP4"),
+        ("QuickTime .mov file (needs MP4)", "arquivo .mov do QuickTime (precisa ser MP4)"),
+        ("video codec {} (needs H.264 avc1)", "codec de vídeo {} (precisa ser H.264 avc1)"),
+        ("size {}x{} (needs 720x720 or 1920x1920)", "tamanho {}x{} (precisa ser 720x720 ou 1920x1920)"),
+        ("H.264 profile {} (needs Main 77 or High 100)", "perfil H.264 {} (precisa ser Main 77 ou High 100)"),
+        ("pixel format chroma {} {}-bit (needs 4:2:0 8-bit, yuv420p)", "formato de pixel {} de {} bits (precisa ser 4:2:0 de 8 bits, yuv420p)"),
+        ("unreadable H.264 parameters", "parâmetros H.264 ilegíveis"),
+        ("{} frames per second (needs 30 or lower)", "{} quadros por segundo (precisa ser 30 ou menos)"),
+        ("audio codec {} is not AAC (needs AAC or no audio)", "codec de áudio {} não é AAC (precisa ser AAC ou sem áudio)"),
+        ("{} video tracks (needs exactly 1)", "{} faixas de vídeo (precisa ter só 1)"),
         // ---- misc
         ("LibreHardwareMonitor not found in ttlcd's 'sensores' folder", "LibreHardwareMonitor não encontrado na pasta 'sensores' do ttlcd"),
         ("administrator request cancelled or denied", "pedido de administrador cancelado ou negado"),
@@ -390,3 +457,13 @@ static PT: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
         ("theme not found", "tema não encontrado"),
     ])
 });
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn translations_keep_their_placeholders() {
+        for (en, pt) in super::PT.iter() {
+            assert_eq!(en.matches("{}").count(), pt.matches("{}").count(), "{en}");
+        }
+    }
+}

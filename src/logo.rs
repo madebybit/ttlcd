@@ -193,7 +193,7 @@ impl Session {
 pub fn upload(label: &str, slot: Slot, data: &[u8], debug: bool, say: &dyn Fn(&str)) -> Result<(), String> {
     let problems = crate::mp4spec::check(data);
     if !problems.is_empty() {
-        return Err(format!("video does not match the face format: {}", problems.join("; ")));
+        return Err(crate::i18n::tf("video does not match the face format: {}", &[&problems.join("; ")]));
     }
     if data.len() > MAX_BYTES {
         return Err(format!("file too large ({} bytes, limit {MAX_BYTES})", data.len()));

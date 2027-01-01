@@ -414,7 +414,7 @@ fn main() {
             let mut failed = false;
             for label in labels {
                 if let Err(e) = logo::upload(label, slot, &data, debug, &|m| say!("{m}")) {
-                    say_err!("face {label} failed: {e}");
+                    say_err!("{}", i18n::tf("face {} failed: {}", &[&label, &e]));
                     failed = true;
                 }
             }

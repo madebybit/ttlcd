@@ -8,8 +8,8 @@
 //! write to a face during a transfer, then reconnected.
 
 use crate::device::{Cmd, DeviceHandle};
-use crate::faces::{face_name, Face};
-use crate::i18n::{t, tf};
+use crate::faces::{face_name, face_title, Face};
+use crate::i18n::{t, t_dyn, tf};
 use crate::logo::{self, Slot};
 use eframe::egui::{self, Color32, RichText};
 use std::path::{Path, PathBuf};
@@ -101,6 +101,25 @@ fn file_label(p: &Path) -> String {
     p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()
 }
 
+/// A log line in the interface language. Lines are stored in English ("Front: restarting")
+/// because `run` matches on them; text that is not known stays as it is.
+fn log_text(line: &str) -> String {
+    let Some((face, msg)) = line.split_once(": ") else { return line.to_string() };
+    let Some(label) = ["USB1", "USB2", "USB3", "USB4"].into_iter().find(|l| face_name(l) == face) else { return line.to_string() };
+    let msg = if let Some(e) = msg.strip_prefix("failed: ") {
+        tf("failed: {}", &[&t_dyn(e)])
+    } else if let Some(s) = msg.strip_prefix("back online after ") {
+        tf("back online after {}", &[&s])
+    } else if let Some(s) = msg.strip_prefix("file stored in ") {
+        tf("file stored in {}", &[&s])
+    } else if let Some(n) = msg.strip_prefix("sent ").and_then(|m| m.strip_suffix(" blocks")) {
+        tf("sent {} blocks", &[&n])
+    } else {
+        t_dyn(msg)
+    };
+    format!("{}: {msg}", face_title(label))
+}
+
 impl FaceVideos {
     /// Labels of the faces paused to show their standby video.
     pub fn paused_labels(&self) -> Vec<String> {
@@ -131,7 +150,7 @@ impl FaceVideos {
             let all = targets.len() > 1;
             egui::Grid::new("face_videos").num_columns(4).spacing([10.0, 6.0]).show(ui, |ui| {
                 let mut rows: Vec<(String, Vec<(String, DeviceHandle)>)> =
-                    targets.iter().map(|(l, d)| (face_name(l), vec![(l.clone(), d.clone())])).collect();
+                    targets.iter().map(|(l, d)| (face_title(l), vec![(l.clone(), d.clone())])).collect();
                 if all {
                     rows.push((t("All faces").to_string(), targets.clone()));
                 }
@@ -215,8 +234,8 @@ impl FaceVideos {
             let lines = self.log.lock().unwrap().clone();
             egui::ScrollArea::vertical().max_height(180.0).stick_to_bottom(true).show(ui, |ui| {
                 for l in lines {
-                    let color = if l.contains("failed") || l.contains("refused") { Color32::from_rgb(230, 110, 90) } else { Color32::GRAY };
-                    ui.label(RichText::new(l).color(color).monospace());
+                    let color = if l.contains("failed") || l.contains("refused") || l.starts_with("recusado") { Color32::from_rgb(230, 110, 90) } else { Color32::GRAY };
+                    ui.label(RichText::new(log_text(&l)).color(color).monospace());
                 }
             });
         });
@@ -261,7 +280,7 @@ impl FaceVideos {
                         Some(d)
                     }
                     Err(e) => {
-                        say(&format!("refused: {}: {e}", p.display()));
+                        say(&tf("refused: {}: {}", &[&p.display(), &e]));
                         return;
                     }
                 },
@@ -269,7 +288,7 @@ impl FaceVideos {
             jobs.push((task, data));
         }
         if let Some(app) = logo::streaming_app_running() {
-            say(&format!("refused: {app} is running and streams to the faces; exit it from the tray first"));
+            say(&tf("refused: {} is running and streams to the faces; exit it from the tray first", &[&app]));
             return;
         }
         self.busy.store(true, Ordering::Relaxed);
@@ -365,6 +384,13 @@ impl FaceVideos {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn english_log_lines_stay_the_same() {
+        for l in ["Front: failed: no answer", "Top: back online after 9s", "Left: sent 500/900 blocks", "Right: clip", "refused: x"] {
+            assert_eq!(super::log_text(l), l);
+        }
+    }
+
     #[test]
     fn maps_tt_set_names_to_faces() {
         use super::set_part;

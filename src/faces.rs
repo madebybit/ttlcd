@@ -18,8 +18,8 @@ pub struct Face {
 }
 
 impl Face {
-    pub fn name(&self) -> String {
-        face_name(&self.label)
+    pub fn title(&self) -> String {
+        face_title(&self.label)
     }
 }
 
@@ -37,6 +37,31 @@ pub fn face_name(label: &str) -> String {
         "" => "LCD".into(),
         l => l.into(),
     }
+}
+
+/// `face_name` in the interface language. Theme names keep the English one (see `split_tab`).
+pub fn face_title(label: &str) -> String {
+    use crate::i18n::t;
+    if !crate::i18n::is_pt() {
+        return face_name(label);
+    }
+    // own keys: "Left", "Right" and "Top" are also alignment buttons
+    match label {
+        ALL => t("All").into(),
+        "USB1" => t("Front face").into(),
+        "USB2" => t("Right face").into(),
+        "USB3" => t("Top face").into(),
+        "USB4" => t("Left face").into(),
+        _ => face_name(label),
+    }
+}
+
+/// Theme name for the theme list, with its tab suffix in the interface language.
+pub fn theme_title(name: &str) -> String {
+    let Some((base, label)) = split_tab(name) else { return name.to_string() };
+    let word = face_name(label);
+    let rest = &name[base.len() + 2 + word.len()..];
+    format!("{base} ({}{rest}", face_title(label))
 }
 
 /// Splits "<base> (Front)" or "<base> (Front 2)" into the base name and the tab label.
@@ -160,5 +185,7 @@ mod tests {
         assert_eq!(split_tab("Clock"), None);
         assert_eq!(base_name("Minimal (Top 2)"), "Minimal");
         assert_eq!(base_name("Minimal"), "Minimal");
+        assert_eq!(theme_title("Clock (Left 3)"), "Clock (Left 3)");
+        assert_eq!(theme_title("Clock (copy)"), "Clock (copy)");
     }
 }

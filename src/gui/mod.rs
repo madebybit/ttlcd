@@ -814,7 +814,7 @@ impl App {
                     let mut pick = None;
                     for (i, f) in self.faces.iter().enumerate() {
                         let col = if f.dev.status().state == State::Ready { Color32::from_rgb(80, 220, 120) } else { Color32::from_rgb(160, 160, 160) };
-                        if ui.selectable_label(i == self.cur, RichText::new(f.name()).color(col)).clicked() {
+                        if ui.selectable_label(i == self.cur, RichText::new(f.title()).color(col)).clicked() {
                             pick = Some(i);
                         }
                     }
@@ -905,7 +905,7 @@ impl App {
                     if !shown {
                         continue;
                     }
-                    if ui.selectable_label(e.id == self.theme_id, &e.name).clicked() && e.id != self.theme_id {
+                    if ui.selectable_label(e.id == self.theme_id, if multi { faces::theme_title(&e.name) } else { e.name.clone() }).clicked() && e.id != self.theme_id {
                         go = Some(e.id.clone());
                     }
                 }
